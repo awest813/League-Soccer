@@ -1,9 +1,11 @@
 # build.ps1 – one-shot build for League-Soccer / Gameplay Football on Windows.
 #
 # Bootstraps vcpkg, installs dependencies (if needed), configures CMake, and
-# builds the game. Runtime assets (media/, databases/, locale/,
-# football.config) and required DLLs are copied next to the binary
-# automatically by the CMake POST_BUILD step.
+# builds the game. Runtime assets (media/, databases/, locale/) and required
+# DLLs are copied next to the binary automatically by the CMake POST_BUILD step.
+# football.config is seeded from the factory template only when missing, so your
+# saved settings survive rebuilds; pass -ResetConfig to start from the template
+# again.
 #
 # Mirrors ./build.sh on Linux.
 #
@@ -11,29 +13,32 @@
 #   .\build.ps1 [options]
 #
 # Options:
-#   -Release     Optimised build (default)
-#   -DebugBuild  Debug build with assertions
-#   -Clean       Remove build-win\ before building
-#   -NoDeps      Skip the dependency-install step (use an existing vcpkg tree)
-#   -Jobs N      Parallel compile jobs (default: memory-aware, see below)
-#   -Test        Run the test suite after building
-#   -Package     Assemble release package into dist\windows-x64 after building
-#   -VcpkgRoot   Path to vcpkg (default: $env:VCPKG_ROOT or .\vcpkg)
-#   -Triplet     vcpkg triplet (default: $env:VCPKG_DEFAULT_TRIPLET or x64-windows)
-#   -Help        Show this message
+#   -Release       Optimised build (default)
+#   -DebugBuild    Debug build with assertions
+#   -Clean         Remove build-win\ before building
+#   -ResetConfig   Replace build-win\{Debug,Release}\football.config with the
+#                  factory template before building
+#   -NoDeps        Skip the dependency-install step (use an existing vcpkg tree)
+#   -Jobs N        Parallel compile jobs (default: memory-aware, see below)
+#   -Test          Run the test suite after building
+#   -Package       Assemble release package into dist\windows-x64 after building
+#   -VcpkgRoot     Path to vcpkg (default: $env:VCPKG_ROOT or .\vcpkg)
+#   -Triplet       vcpkg triplet (default: $env:VCPKG_DEFAULT_TRIPLET or x64-windows)
+#   -Help          Show this message
 #
 # Examples:
-#   .\build.ps1                       # release build, bootstraps vcpkg + deps first
-#   .\build.ps1 -DebugBuild -Clean    # clean debug build
-#   .\build.ps1 -NoDeps               # rebuild using already-installed deps
-#   .\build.ps1 -Test                 # build and run ctest
-#   .\build.ps1 -Release -Package     # build release and package dist\windows-x64
+#   .\build.ps1                          # release build, bootstraps vcpkg + deps first
+#   .\build.ps1 -DebugBuild -Clean       # clean debug build
+#   .\build.ps1 -NoDeps                  # rebuild using already-installed deps
+#   .\build.ps1 -Test                    # build and run ctest
+#   .\build.ps1 -Release -Package        # build release and package dist\windows-x64
 
 [CmdletBinding()]
 param(
   [switch]$Release,
   [switch]$DebugBuild,
   [switch]$Clean,
+  [switch]$ResetConfig,
   [switch]$NoDeps,
   [int]$Jobs = 0,
   [switch]$Test,
@@ -140,6 +145,8 @@ if (-not $NoDeps) {
 }
 
 # ── 2. Clean ────────────────────────────────────────────────────────────────
+# Clean runs before the reset below: -Clean wipes build-win\, so seeding the
+# factory config beforehand would be thrown away.
 if ($Clean) {
   Write-Host '==> Removing build-win\ …'
   if (Test-Path 'build-win') {
@@ -147,7 +154,23 @@ if ($Clean) {
   }
 }
 
-# ── 3. Configure ────────────────────────────────────────────────────────────
+# ── 3. Reset runtime configuration (optional) ───────────────────────────────
+# Copy the factory template over the build tree's football.config. The copy
+# happens here rather than relying on a relink, so reset works even when the
+# executable is up to date and the CMake POST_BUILD step never runs. Without
+# -ResetConfig the POST_BUILD step preserves whatever config is already there,
+# including your in-game settings. Both VS configurations own a separate copy,
+# so reset both.
+if ($ResetConfig) {
+  Write-Host '==> Resetting build-win\{Debug,Release}\football.config to the factory template…'
+  foreach ($resetDir in 'Debug', 'Release') {
+    New-Item -ItemType Directory -Force -Path (Join-Path 'build-win' "$resetDir\data") | Out-Null
+    Copy-Item -Force 'data\football.config' (Join-Path 'build-win' "$resetDir\football.config")
+    Copy-Item -Force 'data\football.config' (Join-Path 'build-win' "$resetDir\data\football.config")
+  }
+}
+
+# ── 4. Configure ────────────────────────────────────────────────────────────
 Write-Host "==> Configuring ($Config)…"
 $toolchainFile = Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
 if (-not (Test-Path $toolchainFile)) {
@@ -166,7 +189,7 @@ if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE
 }
 
-# ── 4. Build ────────────────────────────────────────────────────────────────
+# ── 5. Build ────────────────────────────────────────────────────────────────
 Write-Host "==> Building $Config with $Jobs parallel job(s)…"
 cmake --build build-win --config $Config --parallel $Jobs
 if ($LASTEXITCODE -ne 0) {
@@ -174,7 +197,7 @@ if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE
 }
 
-# ── 5. Tests (Optional) ─────────────────────────────────────────────────────
+# ── 6. Tests (Optional) ─────────────────────────────────────────────────────
 if ($Test) {
   Write-Host "==> Running test suite ($Config)…"
   ctest --test-dir build-win -C $Config --output-on-failure
@@ -184,7 +207,7 @@ if ($Test) {
   }
 }
 
-# ── 6. Package (Optional) ───────────────────────────────────────────────────
+# ── 7. Package (Optional) ───────────────────────────────────────────────────
 if ($Package) {
   Write-Host "==> Packaging release into dist\windows-x64…"
   $pkgScript = Join-Path $PSScriptRoot 'scripts\package_windows.ps1'
