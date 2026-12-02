@@ -164,3 +164,8 @@ if(TARGET blunted2)
   gtest_discover_tests(gameplayfootball_audio_tests
     DISCOVERY_MODE PRE_TEST WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
+
+# Headless checks for the CMake logic that preserves the runtime
+# football.config across rebuilds (CMakeModules/PreserveConfig.cmake). Pure
+# CMake — no compiler or display needed, so it runs in every CI job.
+add_subdirectory(config_preservation)

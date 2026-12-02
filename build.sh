@@ -2,33 +2,39 @@
 # build.sh – one-shot build for League-Soccer / Gameplay Football on Linux.
 #
 # Installs dependencies (if needed), configures CMake, and builds the game.
-# Runtime assets (media/, databases/, locale/, football.config) are copied
-# next to the binary automatically by the CMake POST_BUILD step.
+# Runtime assets (media/, databases/, locale/) are copied next to the binary
+# automatically by the CMake POST_BUILD step. football.config is seeded from the
+# factory template only when missing, so your saved settings survive rebuilds;
+# pass --reset-config to start from the template again.
 #
 # Usage:
 #   ./build.sh [options]
 #
 # Options:
-#   --release    Optimised build (default)
-#   --debug      Debug build with assertions
-#   --clean      Remove build/ before building
-#   --no-deps    Skip the dependency-install step (use the system libraries)
-#   --jobs N     Parallel compile jobs (default: memory-aware, ~3 GiB/job)
-#   --test       Run the test suite after building
-#   --package    Assemble release package into dist/ after building
-#   --help, -h   Show this message
+#   --release       Optimised build (default)
+#   --debug         Debug build with assertions
+#   --clean         Remove build/ before building
+#   --reset-config  Replace build/football.config with the factory template
+#                   before building. On macOS this only affects the build tree;
+#                   your settings in ~/Library/Application Support/ keep.
+#   --no-deps       Skip the dependency-install step (use the system libraries)
+#   --jobs N        Parallel compile jobs (default: memory-aware, ~3 GiB/job)
+#   --test          Run the test suite after building
+#   --package       Assemble release package into dist/ after building
+#   --help, -h      Show this message
 #
 # Examples:
-#   ./build.sh                  # release build, installs deps first
-#   ./build.sh --debug --clean  # clean debug build
-#   ./build.sh --no-deps        # rebuild using already-installed deps
-#   ./build.sh --test           # build and run ctest
+#   ./build.sh                        # release build, installs deps first
+#   ./build.sh --debug --clean        # clean debug build
+#   ./build.sh --no-deps              # rebuild using already-installed deps
+#   ./build.sh --test                 # build and run ctest
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_TYPE=Release
 CLEAN=false
+RESET_CONFIG=false
 INSTALL_DEPS=true
 RUN_TESTS=false
 PACKAGE=false
@@ -44,6 +50,7 @@ while [[ $# -gt 0 ]]; do
     --release)  BUILD_TYPE=Release; shift ;;
     --debug)    BUILD_TYPE=Debug; shift ;;
     --clean)    CLEAN=true; shift ;;
+    --reset-config) RESET_CONFIG=true; shift ;;
     --no-deps)  INSTALL_DEPS=false; shift ;;
     --jobs)     JOBS="$2"; shift 2 ;;
     --test)     RUN_TESTS=true; shift ;;
@@ -102,12 +109,30 @@ if [[ "${INSTALL_DEPS}" == true ]]; then
 fi
 
 # ── 2. Clean ─────────────────────────────────────────────────────────────────
+# Clean runs before the reset below: --clean wipes build/, so seeding the
+# factory config beforehand would be thrown away.
 if [[ "${CLEAN}" == true ]]; then
   echo "==> Removing build/ …"
   rm -rf build/
 fi
 
-# ── 3. Configure ─────────────────────────────────────────────────────────────
+# ── 3. Reset runtime configuration (optional) ────────────────────────────────
+# Copy the factory template over the build tree's football.config. The copy
+# happens here rather than relying on a relink, so reset works even when the
+# executable is up to date and the CMake POST_BUILD step never runs. Without
+# --reset-config the POST_BUILD step preserves whatever config is already there,
+# including your in-game settings.
+# macOS: this only touches the build tree. Your real settings live in
+# ~/Library/Application Support/Gameplay Football and are never removed here;
+# the packaged app copies them back in on launch.
+if [[ "${RESET_CONFIG}" == true ]]; then
+  echo "==> Resetting build/football.config to the factory template…"
+  mkdir -p build/data
+  cp -f data/football.config build/football.config
+  cp -f data/football.config build/data/football.config
+fi
+
+# ── 4. Configure ─────────────────────────────────────────────────────────────
 echo "==> Configuring (${BUILD_TYPE})…"
 
 EXTRA_CMAKE_ARGS=()
@@ -134,17 +159,17 @@ if [[ -f build/compile_commands.json ]]; then
   ln -sf build/compile_commands.json compile_commands.json
 fi
 
-# ── 4. Build ─────────────────────────────────────────────────────────────────
+# ── 5. Build ─────────────────────────────────────────────────────────────────
 echo "==> Building with ${JOBS} parallel job(s)…"
 cmake --build build --parallel "${JOBS}"
 
-# ── 5. Tests (Optional) ──────────────────────────────────────────────────────
+# ── 6. Tests (Optional) ──────────────────────────────────────────────────────
 if [[ "${RUN_TESTS}" == true ]]; then
   echo "==> Running test suite…"
   ctest --test-dir build --output-on-failure
 fi
 
-# ── 6. Package (Optional) ────────────────────────────────────────────────────
+# ── 7. Package (Optional) ────────────────────────────────────────────────────
 if [[ "${PACKAGE}" == true ]]; then
   if [[ "${OS_NAME}" == "Darwin" ]]; then
     echo "==> Packaging the app into dist/macos…"

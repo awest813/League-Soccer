@@ -394,14 +394,21 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
     # glibc ignores this note.
     target_link_options(gameplayfootball PRIVATE "LINKER:-z,stack-size=8388608")
   endif()
+  # football.config holds the user's saved settings (resolution, gamepad
+  # mapping and calibration, bindings), so seed it from the repo template only
+  # when it is missing. Re-seeding on every relink used to truncate it to the
+  # empty template and lose those settings. Reset is explicit: build.sh
+  # --reset-config, build.ps1 -ResetConfig, or the reset-config target below.
   add_custom_command(TARGET gameplayfootball POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:gameplayfootball>/data
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/football.config
-      $<TARGET_FILE_DIR:gameplayfootball>/football.config
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${PROJECT_SOURCE_DIR}/data/football.config
-      $<TARGET_FILE_DIR:gameplayfootball>/data/football.config
+    COMMAND ${CMAKE_COMMAND}
+      -DCONFIG_TEMPLATE=${PROJECT_SOURCE_DIR}/data/football.config
+      -DCONFIG_DEST=$<TARGET_FILE_DIR:gameplayfootball>/football.config
+      -P ${PROJECT_SOURCE_DIR}/CMakeModules/PreserveConfig.cmake
+    COMMAND ${CMAKE_COMMAND}
+      -DCONFIG_TEMPLATE=${PROJECT_SOURCE_DIR}/data/football.config
+      -DCONFIG_DEST=$<TARGET_FILE_DIR:gameplayfootball>/data/football.config
+      -P ${PROJECT_SOURCE_DIR}/CMakeModules/PreserveConfig.cmake
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       ${PROJECT_SOURCE_DIR}/data/databases
       $<TARGET_FILE_DIR:gameplayfootball>/databases
@@ -429,6 +436,28 @@ if(GAMEPLAYFOOTBALL_BUILD_GAME)
       COMMENT "Copying runtime DLLs beside gameplayfootball"
     )
   endif()
+
+  # Explicit reset for direct CMake users: copy the factory template over the
+  # runtime config. The copy happens here rather than relying on a relink, so
+  # reset works even when the executable is up to date and POST_BUILD never
+  # runs. Nothing is cached, so ordinary builds afterwards keep preserving the
+  # config again. $<TARGET_FILE_DIR:...> resolves per configuration, so with
+  # multi-config generators run this once per configuration you want reset
+  # (cmake --build <dir> --target reset-config --config Debug, then Release);
+  # the build scripts copy both in one request.
+  add_custom_target(reset-config
+    COMMAND ${CMAKE_COMMAND}
+      -DCONFIG_TEMPLATE=${PROJECT_SOURCE_DIR}/data/football.config
+      -DCONFIG_DEST=$<TARGET_FILE_DIR:gameplayfootball>/football.config
+      -DCONFIG_REPLACE=ON
+      -P ${PROJECT_SOURCE_DIR}/CMakeModules/PreserveConfig.cmake
+    COMMAND ${CMAKE_COMMAND}
+      -DCONFIG_TEMPLATE=${PROJECT_SOURCE_DIR}/data/football.config
+      -DCONFIG_DEST=$<TARGET_FILE_DIR:gameplayfootball>/data/football.config
+      -DCONFIG_REPLACE=ON
+      -P ${PROJECT_SOURCE_DIR}/CMakeModules/PreserveConfig.cmake
+    COMMENT "Resetting runtime football.config to the factory template"
+  )
 
   # Standard install targets for packaging and distribution
   install(TARGETS gameplayfootball
