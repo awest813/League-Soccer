@@ -535,8 +535,15 @@ void Player::Put2D() {
       GetDebugOverlay()->DrawLine(l3, Vector3(0, 0, 0), 220);
     }
 
-    // Place the name caption slightly above the bobbing cursor
-    nameCaption->SetPosition(cx - w * 0.5f, cy - 16 - h);
+    // Place the name caption slightly above the bobbing cursor.
+    // cx/cy are pixel coordinates (from GetDebugOverlayCoord), but SetPosition
+    // expects percent, so convert back via the window-manager helpers. The
+    // caption bottom sits at the cursor tip, so it clears the player by its own
+    // height h (percent) -- matching the pre-db9a3dd positioning.
+    Gui2WindowManager* windowManager = GetMenuTask()->GetWindowManager();
+    float cxPercent = windowManager->GetWidthPercent(cx);
+    float cyPercent = windowManager->GetHeightPercent(cy);
+    nameCaption->SetPosition(cxPercent - w * 0.5f, cyPercent - h);
 
     nameCaption->SetCaption(fetchedbuf_nameCaption);
     nameCaption->Show();
