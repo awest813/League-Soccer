@@ -371,6 +371,19 @@ your team there; resuming without doing so hands that team to the CPU.
 - **Save data** is stored via SQLite (matches, leagues, careers).
 - **Language** can be changed in the Settings menu (English, Spanish, French,
   German, Portuguese).
+- **Your settings persist across rebuilds.** Graphics options (resolution,
+  fullscreen), gamepad mapping/calibration and keyboard bindings are saved to
+  `football.config` next to the binary. The build seeds that file from the
+  factory template only when it is missing, so relinking the game never wipes
+  your configuration. On macOS the game keeps its settings in
+  `~/Library/Application Support/Gameplay Football`, which builds never touch.
+  To start over, pass `--reset-config` to `build.sh` (Linux/macOS) or
+  `-ResetConfig` to `build.ps1` (Windows); direct CMake users can run
+  `cmake --build <dir> --target reset-config` (once per configuration under the
+  Visual Studio generator). A reset copies the factory template over the build
+  tree's config — it needs no rebuild, and on macOS it leaves `Application
+  Support` alone. `--clean` / `-Clean` remove the whole build directory and run
+  before the reset, so `--clean --reset-config` still leaves a factory config.
 - Assets live in [`data/`](data/) — SQLite databases, media, and locale files.
   They are copied next to the binary automatically at build time via CMake
   `POST_BUILD`; `scripts/setup_assets.sh` handles manual/symlink installs.

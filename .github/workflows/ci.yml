@@ -115,6 +115,37 @@ jobs:
       - name: Test (Debug)
         run: ctest --test-dir build --output-on-failure
 
+      - name: Runtime config survives a relink and resets on request
+        # The game saves settings to build/football.config. POST_BUILD must
+        # seed it from the template only when missing, so a relink keeps the
+        # user's file, and reset-config overwrites it with the template without
+        # needing a relink. Pure build-system checks: nothing is launched.
+        # The factory template is empty, so assert equality against it (cmp)
+        # rather than "non-empty".
+        run: |
+          test -f build/football.config || {
+            echo "::error::POST_BUILD did not seed build/football.config"; exit 1; }
+          printf '"context_x" "1920"\n' > build/football.config
+          touch src/main.cpp
+          cmake --build build --parallel 3
+          grep -q '"context_x" "1920"' build/football.config || {
+            echo "::error::relink overwrote the runtime config"; exit 1; }
+          # Reset with the executable up to date (no relink): the target itself
+          # must leave a default config in place.
+          cmake --build build --target reset-config
+          test -f build/football.config || {
+            echo "::error::reset-config left no build/football.config"; exit 1; }
+          cmp -s data/football.config build/football.config || {
+            echo "::error::reset-config did not write the factory template"; exit 1; }
+          cmp -s data/football.config build/data/football.config || {
+            echo "::error::reset-config did not write the nested factory template"; exit 1; }
+          # An ordinary build after the reset must preserve, not reset again.
+          printf '"context_x" "1280"\n' > build/football.config
+          touch src/main.cpp
+          cmake --build build --parallel 3
+          grep -q '"context_x" "1280"' build/football.config || {
+            echo "::error::config was reset again on an ordinary build"; exit 1; }
+
       - name: Smoke test Quick Match
         run: |
           chmod +x tests/run_menu_smoke.sh
@@ -359,6 +390,37 @@ jobs:
       - name: Build (Release)
         run: cmake --build build-macos-release --parallel 3
 
+      - name: build.sh --reset-config resets the build-tree config
+        # Same script as Linux, so this covers the shared --reset-config path on
+        # macOS: the factory template must replace the build tree's config with
+        # no relink needed, and an ordinary build afterwards must preserve a
+        # customised config. Only build/ is touched -- the user's
+        # ~/Library/Application Support/Gameplay Football settings are never
+        # read or written here. The template is empty, so compare content with
+        # cmp rather than checking the file is non-empty.
+        #
+        # build.sh seeds build/ specifically, so this configures and builds
+        # build/ (currently absent in this job) rather than build-macos-release;
+        # the point is to exercise build.sh's real argument parsing and reset
+        # implementation, not to produce an artifact.
+        timeout-minutes: 30
+        run: |
+          ./build.sh --reset-config --no-deps
+          for dest in build/football.config build/data/football.config; do
+            test -f "$dest" || { echo "::error::-reset-config left no $dest"; exit 1; }
+            cmp -s data/football.config "$dest" || {
+              echo "::error::-reset-config did not write the factory template to $dest"; exit 1; }
+          done
+          # An ordinary build must preserve the customisation, not reset again.
+          # cmake --build on an up-to-date tree is a no-op that never runs
+          # POST_BUILD, so force a real relink by touching a source file's
+          # timestamp (its contents are unchanged).
+          printf '"context_x" "1280"\n' > build/football.config
+          touch src/main.cpp
+          cmake --build build --parallel 3
+          grep -q '"context_x" "1280"' build/football.config || {
+            echo "::error::config was reset again on an ordinary build"; exit 1; }
+
       - name: Package the app
         run: ./scripts/package_macos.sh --build-dir build-macos-release --out-dir dist/macos --strip --zip
 
@@ -460,6 +522,54 @@ jobs:
       - name: Test (Release)
         shell: pwsh
         run: ctest --test-dir build-win -C Release --output-on-failure
+
+      - name: build.ps1 -ResetConfig resets both configurations
+        # Drives the real build.ps1 argument parsing and reset implementation
+        # (not just the CMake helper): after -ResetConfig, both Debug and
+        # Release football.config must be byte-identical to the factory
+        # template, and an ordinary build afterwards must preserve a
+        # customised config instead of resetting it again. Uses only the CI
+        # build-win tree; no user configuration is touched. The template is
+        # empty, so compare with fc.exe (byte-for-byte) rather than
+        # Compare-Object, which ignores trailing blank lines.
+        shell: pwsh
+        run: |
+          $template = 'data\football.config'
+          foreach ($cfg in 'Debug', 'Release') {
+            Set-Content -Path "build-win\$cfg\football.config" -Value '"context_x" "1920"'
+            Set-Content -Path "build-win\$cfg\data\football.config" -Value '"context_x" "1920"'
+          }
+          .\build.ps1 -NoDeps -Release -ResetConfig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($cfg in 'Debug', 'Release') {
+            foreach ($dest in "build-win\$cfg\football.config",
+                             "build-win\$cfg\data\football.config") {
+              if (-not (Test-Path $dest)) {
+                Write-Host "::error::-ResetConfig left no $dest"; exit 1
+              }
+              fc.exe /b $template $dest > $null
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "::error::-ResetConfig did not write the factory template to $dest"
+                exit 1
+              }
+            }
+          }
+          # An ordinary build (no -ResetConfig) must preserve, not reset again.
+          # cmake --build on an up-to-date executable is a no-op that never runs
+          # POST_BUILD, so force a real relink first. Touching the timestamp
+          # (not the contents) of a source file is enough to make the link stale;
+          # build.ps1 -Release builds Release, so Release is the configuration
+          # whose relink and preservation we check.
+          Set-Content -Path 'build-win\Release\football.config' -Value '"context_x" "1280"'
+          (Get-Item 'src\main.cpp').LastWriteTime = Get-Date
+          cmake --build build-win --config Release --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $preserved = Select-String -Path 'build-win\Release\football.config' `
+            -Pattern '"context_x" "1280"' -Quiet
+          if (-not $preserved) {
+            Write-Host '::error::config was reset again on an ordinary build (Release)'
+            exit 1
+          }
 
       - name: Package runnable Windows build
         shell: pwsh
