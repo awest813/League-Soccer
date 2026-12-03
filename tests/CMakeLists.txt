@@ -26,6 +26,7 @@ add_executable(gameplayfootball_math_tests
   base/db_text_test.cpp
   base/userdata_test.cpp
   onthepitch/ball_physics_test.cpp
+  onthepitch/camera_relative_test.cpp
   onthepitch/gameplay_audit_test.cpp
   onthepitch/controls_audit_test.cpp
   onthepitch/pitch_sampling_test.cpp
@@ -81,6 +82,7 @@ gtest_discover_tests(gameplayfootball_integration_tests
 
 add_executable(gameplayfootball_league_integration_tests
   integration/league_bootstrap_test.cpp
+  base/camera_config_test.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguecode.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguesetup.cpp
   ${PROJECT_SOURCE_DIR}/src/utils/database.cpp

@@ -17,6 +17,7 @@
 #include "AIsupport/mentalimage.hpp"
 #include "ball.hpp"
 #include "base/circular_buffer.hpp"
+#include "cameraperspective.hpp"
 #include "framework/scheduler.hpp"
 #include "officials.hpp"
 #include "player/humanoid/animcollection.hpp"
@@ -216,6 +217,14 @@ public:
   void GetCameraParams(float& zoom, float& height, float& fov, float& angleFactor);
   void SetCameraParams(float zoom, float height, float fov, float angleFactor);
 
+  e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
+  void SetCameraPerspective(e_CameraPerspective perspective) { cameraPerspective = perspective; }
+
+  // Convert a raw device-space direction (x = screen-right, y = screen-up) into a
+  // pitch/world-space direction using the active camera orientation. Identity for
+  // Broadcast (preserving its controls exactly); screen-relative for Vertical.
+  Vector3 CameraRelativeDirection(const Vector3& deviceDir) const;
+
   void UpdateIngameCamera();
 
   boost::intrusive_ptr<Camera> GetCamera() { return camera; }
@@ -322,6 +331,7 @@ protected:
   float cameraUserHeight;
   float cameraUserFOV;
   float cameraUserAngleFactor;
+  e_CameraPerspective cameraPerspective;
 
   std::shared_ptr<AnimCollection> anims;
 

@@ -430,7 +430,7 @@ void Team::Process() {
             targetPlayer = GetBestPossessionPlayer();
           } else {
             targetPlayer = AI_GetBestSwitchTargetPlayer(
-                match, this, humanGamers.at(i)->GetHIDevice()->GetDirection());
+                match, this, humanGamers.at(i)->GetCameraRelativeDirection());
             if (!selectable(targetPlayer))
               targetPlayer = 0;
           }

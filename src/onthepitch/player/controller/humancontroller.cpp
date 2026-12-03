@@ -572,7 +572,10 @@ float HumanController::GetGaugeFactor() const {
 
 Vector3 HumanController::GetDirection() {
   Vector3 direction = CastPlayer()->GetDirectionVec();
-  return hid->GetDirection().GetNormalized(direction);
+  // Camera-relativize only the live device input; the idle fallback stays the
+  // player's world-space facing so an idle stick never gets rotated.
+  Vector3 input = match->CameraRelativeDirection(hid->GetDirection());
+  return input.GetNormalized(direction);
 }
 
 float HumanController::GetFloatVelocity() {
@@ -607,7 +610,7 @@ void HumanController::Reset() {
 }
 
 void HumanController::_GetHidInput(Vector3& rawInputDirection, float& rawInputVelocityFloat) {
-  rawInputDirection = hid->GetDirection();
+  rawInputDirection = match->CameraRelativeDirection(hid->GetDirection());
   float stickLen = rawInputDirection.GetLength();
 
   if (stickLen < analogStickDeadzone) {

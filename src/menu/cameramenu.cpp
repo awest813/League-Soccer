@@ -45,25 +45,30 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   sliderAngleFactor->sig_OnChange.connect([this](...) { UpdateCamera(); });
   this->sig_OnClose.connect([this](...) { OnClose(); });
 
-  Gui2Button* buttonPresetStandard = new Gui2Button(windowManager, "cam_preset_standard", 0, 0, 30,
-                                                    3, TR("camera_preset_standard"));
-  Gui2Button* buttonPresetWidescreen = new Gui2Button(windowManager, "cam_preset_widescreen", 0, 0,
-                                                      30, 3, TR("camera_preset_widescreen"));
-  Gui2Button* buttonPresetUltrawide = new Gui2Button(windowManager, "cam_preset_ultrawide", 0, 0,
-                                                     30, 3, TR("camera_preset_ultrawide"));
   Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 30, 3,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
+
+  buttonPerspective = new Gui2Button(windowManager, "cam_perspective", 0, 0, 30, 3, "");
+  buttonPerspective->sig_OnClick.connect([this](...) { CyclePerspective(); });
+
+  buttonPresetStandard = new Gui2Button(windowManager, "cam_preset_standard", 0, 0, 30, 3,
+                                        TR("camera_preset_standard"));
+  buttonPresetWidescreen = new Gui2Button(windowManager, "cam_preset_widescreen", 0, 0, 30, 3,
+                                          TR("camera_preset_widescreen"));
+  buttonPresetUltrawide = new Gui2Button(windowManager, "cam_preset_ultrawide", 0, 0, 30, 3,
+                                         TR("camera_preset_ultrawide"));
 
   buttonPresetStandard->sig_OnClick.connect([this](...) { ApplyPreset(0.5f, 0.3f, 0.4f, 0.0f); });
   buttonPresetWidescreen->sig_OnClick.connect([this](...) { ApplyPreset(0.6f, 0.2f, 0.5f, 0.1f); });
   buttonPresetUltrawide->sig_OnClick.connect([this](...) { ApplyPreset(0.7f, 0.15f, 0.6f, 0.2f); });
 
   Gui2Grid* presetGrid = new Gui2Grid(windowManager, "cam_presetgrid", 2, 36, 56, 22);
-  presetGrid->AddView(buttonPresetStandard, 0, 0);
-  presetGrid->AddView(buttonPresetWidescreen, 1, 0);
-  presetGrid->AddView(buttonPresetUltrawide, 2, 0);
-  presetGrid->AddView(backButton, 3, 0);
+  presetGrid->AddView(buttonPerspective, 0, 0);
+  presetGrid->AddView(buttonPresetStandard, 1, 0);
+  presetGrid->AddView(buttonPresetWidescreen, 2, 0);
+  presetGrid->AddView(buttonPresetUltrawide, 3, 0);
+  presetGrid->AddView(backButton, 4, 0);
   presetGrid->UpdateLayout(0.5);
 
   frame->AddView(presetGrid);
@@ -82,17 +87,56 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   sliderFOV->SetValue(fov);
   sliderAngleFactor->SetValue(angleFactor);
 
+  UpdatePerspectiveUI();
+
   this->Show();
 }
 
 CameraPage::~CameraPage() {}
 
 void CameraPage::ApplyPreset(float zoom, float height, float fov, float angleFactor) {
+  // The presets are Broadcast-specific parameter bundles; they are disabled (and
+  // inert) while Vertical is selected.
+  if (GetGameTask()->GetMatch()->GetCameraPerspective() != e_CameraPerspective_Broadcast)
+    return;
   sliderZoom->SetValue(zoom);
   sliderHeight->SetValue(height);
   sliderFOV->SetValue(fov);
   sliderAngleFactor->SetValue(angleFactor);
   UpdateCamera();
+}
+
+void CameraPage::CyclePerspective() {
+  Match* match = GetGameTask()->GetMatch();
+  e_CameraPerspective next = (match->GetCameraPerspective() == e_CameraPerspective_Broadcast)
+                                 ? e_CameraPerspective_Vertical
+                                 : e_CameraPerspective_Broadcast;
+  match->SetCameraPerspective(next);
+  // Persist alongside the slider settings; saved to file on page close.
+  GetConfiguration()->SetInt("camera_perspective", (int)next);
+  UpdatePerspectiveUI();
+}
+
+void CameraPage::UpdatePerspectiveUI() {
+  e_CameraPerspective perspective = GetGameTask()->GetMatch()->GetCameraPerspective();
+  bool isBroadcast = (perspective == e_CameraPerspective_Broadcast);
+
+  buttonPerspective->SetCaption(std::string(TR("camera_perspective")) + ": " +
+                                TR(isBroadcast ? "camera_perspective_broadcast"
+                                               : "camera_perspective_vertical"));
+
+  // In Broadcast the fourth slider is the classic lateral "Angle" pan; in
+  // Vertical that semantics does not translate, so it is repurposed as the
+  // adaptive aiming strength (same stored setting, mode-specific label and
+  // meaning): it scales both the position-dependent longitudinal tracking and
+  // the lateral aim toward the ball.
+  sliderAngleFactor->SetCaption(TR(isBroadcast ? "camera_angle" : "camera_aim"));
+
+  // The three presets are tuned for the Broadcast view only; gray them out (and
+  // make them non-clickable) in Vertical mode. The Back button stays enabled.
+  buttonPresetStandard->SetActive(isBroadcast);
+  buttonPresetWidescreen->SetActive(isBroadcast);
+  buttonPresetUltrawide->SetActive(isBroadcast);
 }
 
 void CameraPage::OnClose() {

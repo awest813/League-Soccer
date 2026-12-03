@@ -34,6 +34,10 @@ public:
   IHIDevice* GetHIDevice() { return hid; }
   HumanController* GetHumanController() { return controller; }
 
+  // Raw device direction mapped through the active gameplay camera, so player
+  // switching follows screen-relative input in non-Broadcast perspectives.
+  Vector3 GetCameraRelativeDirection() const;
+
   e_PlayerColor GetPlayerColor() const { return playerColor; }
 
   void PreparePutBuffers();

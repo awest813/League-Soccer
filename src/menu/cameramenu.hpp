@@ -22,11 +22,21 @@ public:
 
   void ApplyPreset(float zoom, float height, float fov, float angleFactor);
 
+  void CyclePerspective();
+  // Reflects the active perspective: updates the selector caption and enables the
+  // Broadcast-only preset buttons only when Broadcast is selected.
+  void UpdatePerspectiveUI();
+
 protected:
   Gui2Slider* sliderZoom;
   Gui2Slider* sliderHeight;
   Gui2Slider* sliderFOV;
   Gui2Slider* sliderAngleFactor;
+
+  Gui2Button* buttonPerspective;
+  Gui2Button* buttonPresetStandard;
+  Gui2Button* buttonPresetWidescreen;
+  Gui2Button* buttonPresetUltrawide;
 };
 
 #endif
