@@ -276,6 +276,83 @@ struct CarrierLatch {
   }
 };
 
+// --- temporary right-stick camera override (Player perspective only) --------
+
+// Full right/left stick deflection maps to this much temporary yaw offset.
+const radian kPlayerCamStickMaxYaw = 0.5f * pi;  // +/-90 degrees
+
+// Full up deflection raises the camera this far above its live baseline height.
+const float kPlayerCamStickMaxRaise = 5.0f;
+
+// Full down deflection lowers the camera toward this absolute floor (the same
+// minimum the Height slider bottoms out at), never below it.
+const float kPlayerCamStickMinHeight = 0.6f;
+
+// Time constant for easing the temporary offsets back to zero once the stick is
+// released. Held deflection tracks the stick directly; only the release is
+// smoothed, so the override feels immediate while held and settles on let-go.
+const float kPlayerCamStickReturnSec = 0.15f;
+
+// Temporary yaw offset for a right-stick horizontal deflection (device x,
+// screen-right positive). Positive yaw turns the rig's forward (-sin, cos)
+// toward screen-LEFT, so a RIGHT push must SUBTRACT yaw: full right -> -90
+// degrees (look right), full left -> +90 degrees (look left).
+inline radian PlayerCamStickYawOffset(float deviceX) {
+  return std::clamp(deviceX, -1.0f, 1.0f) * -kPlayerCamStickMaxYaw;
+}
+
+// Temporary height offset (metres, added to the live baseline camera height)
+// for a right-stick vertical deflection (device y, screen-up positive). Up is
+// bounded by kPlayerCamStickMaxRaise; down is clamped to the lowest reachable
+// height at the call site because how far down is ALLOWED depends on the
+// baseline (the camera never goes below kPlayerCamStickMinHeight).
+inline float PlayerCamStickHeightOffset(float deviceY) {
+  return std::clamp(deviceY, -1.0f, 1.0f) * kPlayerCamStickMaxRaise;
+}
+
+// Final camera height = live baseline + right-stick offset, with the two sides
+// clamped independently: up may raise at most kPlayerCamStickMaxRaise above the
+// baseline, down may never push the camera below kPlayerCamStickMinHeight (so
+// downward input is a no-op once the baseline itself sits at the floor).
+inline float PlayerCamStickHeight(float baselineHeight, float deviceY) {
+  return std::clamp(baselineHeight + PlayerCamStickHeightOffset(deviceY),
+                    kPlayerCamStickMinHeight, baselineHeight + kPlayerCamStickMaxRaise);
+}
+
+// Smoothed temporary override state, layered on top of the LIVE baseline pose.
+// It stores only its own two offsets, never a snapshot of the camera pose, so
+// the ball-tracking / carrier / look-ahead baseline keeps moving underneath and
+// releasing the stick simply decays the offsets back onto the current baseline.
+struct PlayerCamStickOverride {
+  radian yawOffset = 0.0f;
+  float heightOffset = 0.0f;
+
+  void Reset() {
+    yawOffset = 0.0f;
+    heightOffset = 0.0f;
+  }
+
+  // Advance the offsets. `deviceX` / `deviceY` are the deadzone-filtered right
+  // stick deflections in [-1, 1] (screen-right / screen-up positive); a
+  // deflected stick tracks its target directly, a released stick eases back to
+  // zero with the shared exponential blend (frame-rate independent).
+  void Update(float deviceX, float deviceY, float dtSec) {
+    float blend = 1.0f;
+    if (dtSec > 0.0f)
+      blend = 1.0f - std::exp(-dtSec / kPlayerCamStickReturnSec);
+    bool active = std::fabs(deviceX) > 0.0f || std::fabs(deviceY) > 0.0f;
+    radian targetYaw = PlayerCamStickYawOffset(deviceX);
+    float targetHeight = PlayerCamStickHeightOffset(deviceY);
+    if (active) {
+      yawOffset = targetYaw;
+      heightOffset = targetHeight;
+    } else {
+      yawOffset = yawOffset + (targetYaw - yawOffset) * blend;
+      heightOffset = heightOffset + (targetHeight - heightOffset) * blend;
+    }
+  }
+};
+
 // --- Model C: stable input reference ---------------------------------------
 
 // Within-gesture rebase threshold: a held device direction that rotates more

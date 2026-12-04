@@ -835,4 +835,221 @@ TEST(PlayerCameraCarrierLatch, ResetClearsStaleCarrierOnSwitch) {
   EXPECT_TRUE(latch.carrier);
 }
 
+// --- temporary right-stick camera override ---------------------------------
+
+// Yaw offset from the right-stick horizontal deflection. Positive yaw turns the
+// rig's forward (-sin, cos) toward screen-LEFT, so a RIGHT push must map to a
+// NEGATIVE yaw offset (look right).
+TEST(PlayerCamStickYaw, NeutralProducesZeroOffset) {
+  ExpectNear(PlayerCamStickYawOffset(0.0f), 0.0f);
+}
+
+TEST(PlayerCamStickYaw, FullRightIsMinusNinetyDegrees) {
+  ExpectNear(PlayerCamStickYawOffset(1.0f), -0.5f * kPi);
+}
+
+TEST(PlayerCamStickYaw, FullLeftIsPlusNinetyDegrees) {
+  ExpectNear(PlayerCamStickYawOffset(-1.0f), 0.5f * kPi);
+}
+
+TEST(PlayerCamStickYaw, DeflectionIsProportional) {
+  ExpectNear(PlayerCamStickYawOffset(0.5f), -0.25f * kPi);  // 50% -> ~45 deg
+  ExpectNear(PlayerCamStickYawOffset(0.25f), -0.125f * kPi);  // 25% -> ~22.5 deg
+  ExpectNear(PlayerCamStickYawOffset(-0.5f), 0.25f * kPi);
+  // Monotonic: more rightward deflection always turns further right.
+  for (float x = -1.0f; x < 1.0f; x += 0.05f)
+    EXPECT_LT(PlayerCamStickYawOffset(x + 0.05f), PlayerCamStickYawOffset(x));
+}
+
+TEST(PlayerCamStickYaw, BoundedToPlusMinusNinetyDegrees) {
+  // Overdriven/uncalibrated input must not exceed the +/-90 degree range.
+  ExpectNear(PlayerCamStickYawOffset(2.5f), -0.5f * kPi);
+  ExpectNear(PlayerCamStickYawOffset(-2.5f), 0.5f * kPi);
+}
+
+// Elevation: up raises up to 5 m above the baseline; down lowers toward the
+// 0.6 m absolute floor and is a no-op once the baseline sits at that floor.
+TEST(PlayerCamStickHeight, NeutralKeepsBaselineHeight) {
+  ExpectNear(PlayerCamStickHeight(7.8f, 0.0f), 7.8f);
+  ExpectNear(PlayerCamStickHeight(0.6f, 0.0f), 0.6f);
+  ExpectNear(PlayerCamStickHeight(15.0f, 0.0f), 15.0f);
+}
+
+TEST(PlayerCamStickHeight, FullUpRaisesFiveMetres) {
+  ExpectNear(PlayerCamStickHeight(7.8f, 1.0f), 12.8f);
+  ExpectNear(PlayerCamStickHeight(0.6f, 1.0f), 5.6f);
+  ExpectNear(PlayerCamStickHeight(15.0f, 1.0f), 20.0f);
+}
+
+TEST(PlayerCamStickHeight, HalfUpRaisesAboutTwoPointFiveMetres) {
+  ExpectNear(PlayerCamStickHeight(7.8f, 0.5f), 10.3f);
+  ExpectNear(PlayerCamStickHeight(0.6f, 0.5f), 3.1f);
+}
+
+TEST(PlayerCamStickHeight, FullDownLowersTowardFloor) {
+  // A high baseline cannot reach the floor in one deflection (max 5 m down),
+  // so it lands at baseline - 5.
+  ExpectNear(PlayerCamStickHeight(7.8f, -1.0f), 2.8f);
+  ExpectNear(PlayerCamStickHeight(15.0f, -1.0f), 10.0f);
+  // A low baseline clamps exactly at the absolute floor.
+  ExpectNear(PlayerCamStickHeight(3.0f, -1.0f), 0.6f);
+}
+
+TEST(PlayerCamStickHeight, DownAtFloorIsNoOp) {
+  // Baseline already at the absolute minimum: downward input does nothing.
+  ExpectNear(PlayerCamStickHeight(0.6f, -1.0f), 0.6f);
+  ExpectNear(PlayerCamStickHeight(0.6f, -0.4f), 0.6f);
+}
+
+TEST(PlayerCamStickHeight, NeverBelowFloorNeverAboveBaselinePlusFive) {
+  for (float base = 0.6f; base <= 15.0f; base += 1.2f) {
+    for (float y = -1.0f; y <= 1.0f; y += 0.1f) {
+      float h = PlayerCamStickHeight(base, y);
+      EXPECT_GE(h, 0.6f);
+      EXPECT_LE(h, base + 5.0f + 1e-4f);
+    }
+  }
+}
+
+// The override STATE machine: held deflection tracks its target directly, a
+// released stick eases back to zero, and only the two offsets are ever stored
+// (never a camera pose snapshot), so the live baseline keeps moving underneath.
+TEST(PlayerCamStickOverride, HeldDeflectionTracksTargetDirectly) {
+  PlayerCamStickOverride o;
+  o.Update(0.0f, 0.0f, 0.016f);
+  EXPECT_NEAR(o.yawOffset, 0.0f, kEpsilon);
+  EXPECT_NEAR(o.heightOffset, 0.0f, kEpsilon);
+
+  // Full right + half up, first active frame: immediate (no ramp-in lag).
+  o.Update(1.0f, 0.5f, 0.016f);
+  ExpectNear(o.yawOffset, PlayerCamStickYawOffset(1.0f));
+  ExpectNear(o.heightOffset, PlayerCamStickHeightOffset(0.5f));
+
+  // Holding a DIFFERENT deflection tracks the new target immediately too.
+  o.Update(-0.5f, -0.25f, 0.016f);
+  ExpectNear(o.yawOffset, PlayerCamStickYawOffset(-0.5f));
+  ExpectNear(o.heightOffset, PlayerCamStickHeightOffset(-0.25f));
+}
+
+TEST(PlayerCamStickOverride, ReleaseEasesBackToZero) {
+  PlayerCamStickOverride o;
+  o.Update(1.0f, 1.0f, 0.016f);
+  ASSERT_NEAR(o.yawOffset, -0.5f * kPi, kEpsilon);
+
+  // Release: offsets decay toward zero, never moving further away from it.
+  float prevYawMag = std::fabs(o.yawOffset);
+  float prevHeightMag = std::fabs(o.heightOffset);
+  for (int i = 0; i < 400; i++) {
+    o.Update(0.0f, 0.0f, 0.016f);
+    EXPECT_LE(std::fabs(o.yawOffset), prevYawMag + 1e-6f);
+    EXPECT_LE(std::fabs(o.heightOffset), prevHeightMag + 1e-6f);
+    prevYawMag = std::fabs(o.yawOffset);
+    prevHeightMag = std::fabs(o.heightOffset);
+  }
+  ExpectNear(o.yawOffset, 0.0f, 1e-4f);
+  ExpectNear(o.heightOffset, 0.0f, 1e-4f);
+}
+
+TEST(PlayerCamStickOverride, ReleaseDecayIsFrameRateIndependent) {
+  // Same wall-clock elapsed time must produce the same residual offset whether
+  // it arrived as one long step or many short ones.
+  PlayerCamStickOverride coarse;
+  coarse.Update(1.0f, 1.0f, 0.016f);
+  coarse.Update(0.0f, 0.0f, 0.2f);
+
+  PlayerCamStickOverride fine;
+  fine.Update(1.0f, 1.0f, 0.016f);
+  for (int i = 0; i < 12; i++)
+    fine.Update(0.0f, 0.0f, 0.2f / 12.0f);
+
+  ExpectNear(coarse.yawOffset, fine.yawOffset, 1e-3f);
+  ExpectNear(coarse.heightOffset, fine.heightOffset, 1e-3f);
+}
+
+// The override layers on the LIVE baseline: it stores offsets, not a pose, so
+// the baseline may rotate/drift underneath (ball tracking, carrier turns,
+// look-ahead) and releasing still returns onto the CURRENT baseline. Modelled
+// here by feeding a moving baseline yaw and confirming the published yaw is
+// always baseline + offset and converges to the baseline alone on release.
+TEST(PlayerCamStickOverride, LayersOnLiveBaselineNotASnapshot) {
+  PlayerCamStickOverride o;
+  float baselineYaw = 0.0f;
+  o.Update(1.0f, 0.0f, 0.016f);  // grab full right
+  ExpectNear(baselineYaw + o.yawOffset, -0.5f * kPi, kEpsilon);
+
+  // Baseline keeps tracking the ball while the stick is held.
+  for (int i = 0; i < 10; i++) {
+    baselineYaw += 0.1f;
+    o.Update(1.0f, 0.0f, 0.016f);
+    ExpectNear(baselineYaw + o.yawOffset, baselineYaw - 0.5f * kPi, kEpsilon);
+  }
+
+  // Release: the published yaw converges to the CURRENT baseline, not the one
+  // captured when the stick first moved (which was 0).
+  for (int i = 0; i < 400; i++)
+    o.Update(0.0f, 0.0f, 0.016f);
+  ExpectNear(baselineYaw + o.yawOffset, baselineYaw, 1e-3f);
+}
+
+TEST(PlayerCamStickOverride, ResetClearsOffsetsImmediately) {
+  PlayerCamStickOverride o;
+  o.Update(1.0f, -1.0f, 0.016f);
+  o.Reset();
+  ExpectNear(o.yawOffset, 0.0f);
+  ExpectNear(o.heightOffset, 0.0f);
+}
+
+// Diagonal input must combine yaw and elevation simultaneously (independent
+// axes: horizontal drives yaw only, vertical drives height only).
+TEST(PlayerCamStickOverride, DiagonalCombinesYawAndElevation) {
+  PlayerCamStickOverride o;
+  o.Update(0.5f, 0.5f, 0.016f);
+  ExpectNear(o.yawOffset, PlayerCamStickYawOffset(0.5f));
+  ExpectNear(o.heightOffset, PlayerCamStickHeightOffset(0.5f));
+  // Down-left diagonal: yaw goes left, height goes down.
+  o.Update(-0.75f, -1.0f, 0.016f);
+  ExpectNear(o.yawOffset, PlayerCamStickYawOffset(-0.75f));
+  ExpectNear(o.heightOffset, PlayerCamStickHeightOffset(-1.0f));
+}
+
+// The override is pure layering, so it composes with every baseline facing
+// policy. These mirror the carrier/ball-tracking/look-ahead tests above but
+// publish through baseline + override to confirm nothing in the override path
+// disturbs the underlying target.
+TEST(PlayerCamStickOverride, ComposesWithBallTrackingCarrierAndLookAhead) {
+  // Ball-tracking baseline (not carrying): target yaw faces the ball.
+  Vector3 focus(0, 0, 0), ball(0, 10, 0);
+  radian ballYaw = 0.0f;
+  ASSERT_TRUE(PlayerCameraBallYaw(focus, ball, ballYaw));
+  CarrierLatch latch;
+  latch.Reset();
+  bool carrying = latch.Update(false, kT0);
+  EXPECT_FALSE(carrying);
+
+  // Carrier baseline: target yaw follows the committed body facing.
+  CarrierFacingStabilizer stabilizer;
+  stabilizer.Reset(PlayerCameraYaw(Vector3(1, 0, 0)));
+  radian carrierTarget = stabilizer.acceptedYaw;
+  EXPECT_NEAR(std::fabs(ShortestArc(carrierTarget, PlayerCameraYaw(Vector3(1, 0, 0)))), 0.0f,
+              kEpsilon);
+
+  // Look-ahead direction is unchanged by the override (it reads the same
+  // focus/ball/facing/carrier inputs): not carrying -> toward the ball (+Y).
+  Vector3 lookDir;
+  bool ballRelative =
+      PlayerCameraLookAheadDirection(focus, ball, Vector3(1, 0, 0), carrying, lookDir);
+  EXPECT_TRUE(ballRelative);
+  ExpectVectorNear(lookDir, Vector3(0, 1, 0));
+
+  // Publishing the carrier baseline through a held right-stick override still
+  // yields carrier facing + offset, and returns to the carrier facing alone on
+  // release.
+  PlayerCamStickOverride o;
+  o.Update(-1.0f, 0.0f, 0.016f);
+  ExpectNear(carrierTarget + o.yawOffset, carrierTarget + 0.5f * kPi, kEpsilon);
+  for (int i = 0; i < 400; i++)
+    o.Update(0.0f, 0.0f, 0.016f);
+  ExpectNear(carrierTarget + o.yawOffset, carrierTarget, 1e-3f);
+}
+
 }  // namespace

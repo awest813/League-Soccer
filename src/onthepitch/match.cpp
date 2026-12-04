@@ -994,6 +994,22 @@ Player* Match::GetPlayerCameraTarget() {
   return player;
 }
 
+Vector3 Match::GetPlayerCameraRightStick() const {
+  // Right-stick camera override is a Player-perspective feature driven by the
+  // same locally controlled gamer (human gamer 0 of teams[0]) the camera
+  // follows. Devices without a right stick (keyboard) return a zero vector.
+  Team* team = teams[0].get();
+  if (!team)
+    return Vector3(0);
+  const std::vector<HumanGamer*>& gamers = team->GetHumanGamers();
+  if (gamers.empty() || !gamers[0])
+    return Vector3(0);
+  IHIDevice* device = gamers[0]->GetHIDevice();
+  if (!device)
+    return Vector3(0);
+  return device->GetRightStick();
+}
+
 void Match::NotifyManualPlayerSwitch() {
   cameraYawSerial++;
   // Handled on the next UpdateIngameCamera: restart the transition from the
@@ -1023,6 +1039,7 @@ void Match::ResetPlayerCamera() {
   playerCamCarrierLatch.Reset();
   playerCamHaveBallYaw = false;
   playerCamBallYaw = 0.0f;
+  playerCamStickOverride.Reset();
   playerCamLastUpdate_ms = GetActualTime_ms();
   playerCamPrevPerspective = cameraPerspective;
 }
@@ -1461,9 +1478,30 @@ void Match::UpdateIngameCamera() {
         playerCamPitch += (pitchForPose(playerCamPosition) - playerCamPitch) * followBlend;
       }
 
-      cameraNodePosition = playerCamPosition;
-      cameraNodeOrientation.SetAngleAxis(playerCamYaw, Vector3(0, 0, 1));
-      cameraOrientation.SetAngleAxis(playerCamPitch, Vector3(1, 0, 0));
+      // Temporary right-stick override, layered on top of the LIVE baseline
+      // pose (the tracking/carrier/look-ahead state above is never modified by
+      // it). Only the two offsets are stored, so releasing the stick decays
+      // them back onto the CURRENT baseline rather than a snapshot taken when
+      // the stick first moved.
+      Vector3 stick = GetPlayerCameraRightStick();
+      playerCamStickOverride.Update(stick.coords[0], stick.coords[1], dt);
+      radian outYaw = playerCamYaw + playerCamStickOverride.yawOffset;
+      float outHeight = blunted::PlayerCamStickHeight(elevation, stick.coords[1]);
+      if (!playerCamStickOverride.yawOffset && outHeight == elevation) {
+        // No override in effect: publish the baseline pose unchanged.
+        cameraNodePosition = playerCamPosition;
+        cameraNodeOrientation.SetAngleAxis(playerCamYaw, Vector3(0, 0, 1));
+        cameraOrientation.SetAngleAxis(playerCamPitch, Vector3(1, 0, 0));
+      } else {
+        // Position follows the RENDERED yaw so the camera orbits the player
+        // while rotated, and pitch is recomputed from the raised/lowered
+        // position so the look-ahead target stays centred (an actual
+        // camera-height change, not a zoom or a slider value).
+        cameraNodePosition = behindPos(outYaw);
+        cameraNodePosition.coords[2] = outHeight;
+        cameraNodeOrientation.SetAngleAxis(outYaw, Vector3(0, 0, 1));
+        cameraOrientation.SetAngleAxis(pitchForPose(cameraNodePosition), Vector3(1, 0, 0));
+      }
       cameraNearCap = 0.3f;
       cameraFarCap = 280;
 

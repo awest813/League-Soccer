@@ -240,6 +240,10 @@ public:
   // every frame. Returns nullptr when nobody is selected or the selection is
   // not an active player; the caller must never cache the pointer.
   Player* GetPlayerCameraTarget();
+  // Right-stick deflection (device space, x = screen-right, y = screen-up) of
+  // the locally controlled gamer's device; zero for devices without a right
+  // stick. Used only by the Player camera's temporary manual override.
+  Vector3 GetPlayerCameraRightStick() const;
   // Tag a pending selection change so the Player camera can pick the right
   // transition. Manual (button) switches restart the blend from the current
   // interpolated pose; automatic possession-driven switches only update the
@@ -459,6 +463,12 @@ protected:
   blunted::CarrierLatch playerCamCarrierLatch;  // debounced "controlled player carries the ball"
   bool playerCamHaveBallYaw = false;   // do we hold a valid ball-relative yaw yet?
   radian playerCamBallYaw = 0.0f;      // last valid ball-relative target yaw (retained when degenerate)
+  // Temporary right-stick camera override (Player perspective only). Stores
+  // only its own offsets, layered on top of the LIVE baseline pose each frame,
+  // so the tracking/carrier/look-ahead baseline keeps moving underneath and
+  // releasing the stick decays back onto the current baseline, never a stale
+  // snapshot.
+  blunted::PlayerCamStickOverride playerCamStickOverride;
   e_CameraPerspective playerCamPrevPerspective = e_CameraPerspective_Player;
   unsigned long playerCamLastUpdate_ms = 0;  // last camera-update match-clock time
   unsigned int cameraYawSerial = 0;    // bumped on switch / perspective change
