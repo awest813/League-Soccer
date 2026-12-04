@@ -27,6 +27,7 @@ add_executable(gameplayfootball_math_tests
   base/userdata_test.cpp
   onthepitch/ball_physics_test.cpp
   onthepitch/camera_relative_test.cpp
+  base/camera_preset_test.cpp
   onthepitch/player_camera_test.cpp
   onthepitch/gameplay_audit_test.cpp
   onthepitch/controls_audit_test.cpp

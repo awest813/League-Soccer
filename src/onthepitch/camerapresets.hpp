@@ -1,0 +1,189 @@
+#ifndef _HPP_ONTHEPITCH_CAMERAPRESETS
+#define _HPP_ONTHEPITCH_CAMERAPRESETS
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "cameraperspective.hpp"
+
+namespace blunted {
+
+// Camera-menu presets. A preset is a named shortcut that selects a camera
+// perspective and, except for Custom, a fixed set of slider values. Slider
+// values here are the normalized 0..1 slider positions the menu edits, not
+// physical measurements.
+// Menu order: Custom first (the default selection), then the three Broadcast
+// presets, then the Vertical/Player presets. The enum value order MUST match the
+// vector order below, because GetCameraPreset indexes the vector by enum value.
+enum class e_CameraPreset {
+  Custom = 0,
+  BroadcastStandard,
+  BroadcastWidescreen,
+  BroadcastUltrawide,
+  VerticalHigh,
+  VerticalMedium,
+  VerticalLow,
+  FirstPersonLike,
+  ThirdPersonLow,
+  ThirdPersonHigh
+};
+
+// Sentinel meaning "leave this slider at its current value" (used by Custom,
+// which pins no camera and changes no slider).
+const float kCameraPresetKeepValue = -1.0f;
+
+struct CameraPresetDef {
+  e_CameraPreset id;
+  const char* name;       // stable, non-localized identifier used for persistence
+  const char* localeKey;  // suffix of the camera_preset_<localeKey> translation key
+  e_CameraPerspective perspective;
+  float zoom;
+  float fov;
+  float height;
+  float angleFactor;  // Angle / Aim / Look-ahead, depending on the perspective
+};
+
+// Menu order matches the enum above: Custom first (the default selection), then
+// the three Broadcast presets, then the Vertical/Player presets. The three
+// Broadcast presets all select the Broadcast camera with their own fixed slider
+// bundle (values recovered from the original per-preset ApplyPreset calls).
+inline const std::vector<CameraPresetDef>& CameraPresets() {
+  static const std::vector<CameraPresetDef> presets = {
+      {e_CameraPreset::Custom, "Custom", "custom", e_CameraPerspective_Broadcast,
+       kCameraPresetKeepValue, kCameraPresetKeepValue, kCameraPresetKeepValue,
+       kCameraPresetKeepValue},
+      {e_CameraPreset::BroadcastStandard, "Broadcast Standard", "broadcast_standard",
+       e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f},
+      {e_CameraPreset::BroadcastWidescreen, "Broadcast Widescreen", "broadcast_widescreen",
+       e_CameraPerspective_Broadcast, 0.60f, 0.20f, 0.50f, 0.10f},
+      {e_CameraPreset::BroadcastUltrawide, "Broadcast Ultrawide", "broadcast_ultrawide",
+       e_CameraPerspective_Broadcast, 0.70f, 0.15f, 0.60f, 0.20f},
+      {e_CameraPreset::VerticalHigh, "Vertical High", "vertical_high", e_CameraPerspective_Vertical,
+       0.86f, 0.14f, 0.86f, 0.70f},
+      {e_CameraPreset::VerticalMedium, "Vertical Medium", "vertical_medium",
+       e_CameraPerspective_Vertical, 0.86f, 0.44f, 0.18f, 0.88f},
+      {e_CameraPreset::VerticalLow, "Vertical Low", "vertical_low", e_CameraPerspective_Vertical,
+       0.86f, 0.66f, 0.14f, 0.90f},
+      {e_CameraPreset::FirstPersonLike, "1st Person Like", "firstperson",
+       e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f},
+      {e_CameraPreset::ThirdPersonLow, "3rd Person Low", "thirdperson_low",
+       e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f},
+      {e_CameraPreset::ThirdPersonHigh, "3rd Person High", "thirdperson_high",
+       e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f},
+  };
+  return presets;
+}
+
+inline const CameraPresetDef& GetCameraPreset(e_CameraPreset id) {
+  return CameraPresets().at(static_cast<size_t>(id));
+}
+
+// A slider position set by a preset is already a valid menu value (the menu
+// quantizes to 51 steps, so every preset value lands on a step).
+inline bool CameraPresetDefinesValue(float value) {
+  return value != kCameraPresetKeepValue;
+}
+
+// The Custom preset never pins a perspective; its camera is whatever the user
+// selected. The Broadcast presets all select Broadcast.
+inline bool CameraPresetPinsPerspective(e_CameraPreset id) {
+  return id != e_CameraPreset::Custom;
+}
+
+// Tolerance when comparing a stored slider value to a preset value. Menu
+// sliders quantize to 1/50, so stored values land exactly on preset values; the
+// tolerance only absorbs float round-off from the configuration.
+const float kCameraPresetMatchTolerance = 0.01f;
+
+inline bool CameraPresetValueMatches(float stored, float preset) {
+  return std::fabs(stored - preset) <= kCameraPresetMatchTolerance;
+}
+
+// Resolves a stored preset identifier. Missing, unrecognized or renamed values
+// fall back to Custom, which leaves the camera and sliders fully editable.
+inline e_CameraPreset SanitizeCameraPreset(const std::string& name) {
+  for (const CameraPresetDef& preset : CameraPresets()) {
+    if (name == preset.name)
+      return preset.id;
+  }
+  return e_CameraPreset::Custom;
+}
+
+// Decides which preset an existing configuration corresponds to, so loading a
+// saved camera setup shows a matching preset instead of resetting it. A config
+// matches a fixed-value preset when its perspective and every slider equal that
+// preset's values. Custom is returned when nothing matches.
+inline e_CameraPreset MatchCameraPreset(e_CameraPerspective perspective, float zoom, float fov,
+                                        float height, float angleFactor) {
+  for (const CameraPresetDef& preset : CameraPresets()) {
+    if (preset.id == e_CameraPreset::Custom)
+      continue;
+    if (!CameraPresetDefinesValue(preset.zoom))
+      continue;  // keep-value presets are not value-matchable
+    if (preset.perspective != perspective)
+      continue;
+    if (CameraPresetValueMatches(zoom, preset.zoom) && CameraPresetValueMatches(fov, preset.fov) &&
+        CameraPresetValueMatches(height, preset.height) &&
+        CameraPresetValueMatches(angleFactor, preset.angleFactor))
+      return preset.id;
+  }
+  return e_CameraPreset::Custom;
+}
+
+// Resolves the preset the Camera menu should show when it opens, honouring the
+// initialization priority:
+//   1. A saved preset identifier is authoritative -> restore it.
+//   2. A saved camera config without a preset identifier (older config) keeps the
+//      saved camera/sliders and infers the matching preset, else Custom.
+//   3. No saved camera config (first run) -> Broadcast Standard, the new-user
+//      default. Broadcast Standard is never applied when a saved config exists.
+// Pure so the priority can be tested without the GUI. hasSavedCameraConfig mirrors
+// the presence of the "camera_perspective" key the menu writes on every save.
+inline e_CameraPreset ResolveInitialCameraPreset(bool hasSavedCameraConfig, bool hasSavedPresetName,
+                                                 const char* savedPresetName,
+                                                 e_CameraPerspective perspective, float zoom,
+                                                 float fov, float height, float angleFactor) {
+  if (!hasSavedCameraConfig)
+    return e_CameraPreset::BroadcastStandard;
+  if (hasSavedPresetName)
+    return SanitizeCameraPreset(savedPresetName);
+  return MatchCameraPreset(perspective, zoom, fov, height, angleFactor);
+}
+
+// The mutable camera-menu state a preset acts on: the selected perspective and
+// the four slider positions. Kept separate from the widgets so the preset rules
+// can be reasoned about (and tested) without the GUI.
+struct CameraMenuState {
+  e_CameraPerspective perspective;
+  float zoom;
+  float fov;
+  float height;
+  float angleFactor;
+};
+
+// Applies a preset to the menu state. Fixed-value presets select their camera
+// and overwrite every slider. Custom keeps the current sliders and pins no
+// camera at all (whatever the user chose stays).
+inline void ApplyCameraPreset(e_CameraPreset id, CameraMenuState& state) {
+  const CameraPresetDef& preset = GetCameraPreset(id);
+  if (CameraPresetPinsPerspective(id))
+    state.perspective = preset.perspective;
+  if (CameraPresetDefinesValue(preset.zoom))
+    state.zoom = preset.zoom;
+  if (CameraPresetDefinesValue(preset.fov))
+    state.fov = preset.fov;
+  if (CameraPresetDefinesValue(preset.height))
+    state.height = preset.height;
+  if (CameraPresetDefinesValue(preset.angleFactor))
+    state.angleFactor = preset.angleFactor;
+}
+
+// Presets are starting configurations, not locked ones: selecting a preset
+// applies its camera and slider values but leaves every control editable, so
+// the user can adjust the result immediately. Any manual camera or slider
+// change simply falls back to Custom while keeping the applied values.
+
+}  // namespace blunted
+
+#endif

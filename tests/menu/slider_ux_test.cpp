@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include "onthepitch/camerapresets.hpp"
 #include "utils/difficulty.hpp"
 #include "utils/localization.hpp"
 
@@ -167,6 +168,54 @@ TEST(InMatchUILocaleTest, MatchKeysLoadedAcrossAllLanguages) {
       EXPECT_FALSE(val.empty()) << "Key " << key << " is empty in lang " << lang;
       EXPECT_NE(val, key) << "Key " << key << " was not translated in lang " << lang;
     }
+  }
+
+  // Restore English default
+  Localization::GetInstance().Load("en");
+}
+
+// The camera-menu preset and perspective labels are keyed off the preset names
+// and perspective enum, so every entry must translate in every supported
+// language (a missing key would render as its raw key in the menu).
+TEST(CameraMenuLocaleTest, PresetAndPerspectiveKeysLoadedAcrossAllLanguages) {
+  const std::vector<std::string> languages = {"en", "de", "es", "fr", "pt"};
+  std::vector<std::string> keys;
+  for (const blunted::CameraPresetDef& preset : blunted::CameraPresets())
+    keys.push_back(std::string("camera_preset_") + preset.localeKey);
+  keys.push_back("camera_perspective");
+  keys.push_back("camera_perspective_broadcast");
+  keys.push_back("camera_perspective_vertical");
+  keys.push_back("camera_perspective_player");
+  keys.push_back("camera_title");
+  keys.push_back("camera_zoom");
+  keys.push_back("camera_height");
+  keys.push_back("camera_fov");
+  keys.push_back("camera_angle");
+  keys.push_back("camera_aim");
+  keys.push_back("camera_lookahead");
+
+  for (const auto& lang : languages) {
+    Localization::GetInstance().Load(lang);
+    for (const auto& key : keys) {
+      std::string val = Localization::GetInstance().Translate(key);
+      EXPECT_FALSE(val.empty()) << "Key " << key << " is empty in lang " << lang;
+      EXPECT_NE(val, key) << "Key " << key << " was not translated in lang " << lang;
+    }
+  }
+
+  // Restore English default
+  Localization::GetInstance().Load("en");
+}
+
+// The Settings menu's new CAMERA entry (Main menu -> Settings) must translate in
+// every supported language, since it opens the shared Camera settings page.
+TEST(SettingsMenuLocaleTest, CameraEntryKeyLoadedAcrossAllLanguages) {
+  const std::vector<std::string> languages = {"en", "de", "es", "fr", "pt"};
+  for (const auto& lang : languages) {
+    Localization::GetInstance().Load(lang);
+    std::string val = Localization::GetInstance().Translate("settings_camera");
+    EXPECT_FALSE(val.empty()) << "settings_camera is empty in lang " << lang;
+    EXPECT_NE(val, "settings_camera") << "settings_camera not translated in lang " << lang;
   }
 
   // Restore English default

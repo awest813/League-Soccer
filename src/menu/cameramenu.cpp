@@ -5,8 +5,50 @@
 
 using namespace blunted;
 
+namespace {
+
+const char* PerspectiveLocaleKey(e_CameraPerspective perspective) {
+  switch (perspective) {
+    case e_CameraPerspective_Vertical:
+      return "camera_perspective_vertical";
+    case e_CameraPerspective_Player:
+      return "camera_perspective_player";
+    case e_CameraPerspective_Broadcast:
+    default:
+      return "camera_perspective_broadcast";
+  }
+}
+
+// The fourth slider carries the same stored setting in every perspective but is
+// named for what it does there: lateral Angle in Broadcast, adaptive Aim in
+// Vertical and look-ahead distance in Player.
+const char* AngleFactorLocaleKey(e_CameraPerspective perspective) {
+  switch (perspective) {
+    case e_CameraPerspective_Vertical:
+      return "camera_aim";
+    case e_CameraPerspective_Player:
+      return "camera_lookahead";
+    case e_CameraPerspective_Broadcast:
+    default:
+      return "camera_angle";
+  }
+}
+
+}  // namespace
+
 CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
-    : Gui2Page(windowManager, pageData) {
+    : Gui2Page(windowManager, pageData),
+      presetSelector(nullptr),
+      cameraSelector(nullptr),
+      currentPreset(e_CameraPreset::Custom),
+      applyingPreset(false) {
+  // The frame must be constructed (and its background image registered with the
+  // scene) BEFORE the sliders, so the opaque Dark1 backdrop is drawn behind them
+  // rather than on top of them. See the draw-order note on CameraFrame.
+  CameraFrame* frame = new CameraFrame(windowManager, "camframe", 20, 20, 60, 60);
+  this->AddView(frame);
+  frame->Show();
+
   sliderZoom = new Gui2Slider(windowManager, "camzoomslider", 0, 0, 27, 6, TR("camera_zoom"));
   sliderHeight = new Gui2Slider(windowManager, "camheightslider", 0, 0, 27, 6, TR("camera_height"));
   sliderFOV = new Gui2Slider(windowManager, "camfovslider", 0, 0, 27, 6, TR("camera_fov"));
@@ -21,145 +63,192 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   sliderAngleFactor->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                     _default_CameraAngleFactor);
 
-  Gui2Frame* frame = new Gui2Frame(windowManager, "camframe", 20, 20, 60, 60, true);
-  this->AddView(frame);
-  frame->Show();
-
   Gui2Caption* title =
       new Gui2Caption(windowManager, "caption_camera", 2, 2, 56, 3, TR("camera_title"));
   frame->AddView(title);
   title->Show();
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "camgrid", 2, 6, 56, 28);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "camgrid", 2, 6, 56, 46);
 
-  grid->AddView(sliderZoom, 0, 0);
-  grid->AddView(sliderHeight, 0, 1);
-  grid->AddView(sliderFOV, 1, 0);
-  grid->AddView(sliderAngleFactor, 1, 1);
+  BuildPresetSelector();
+  BuildCameraSelector();
+  // The Preset popup holds all ten entries without scrolling.
+  presetSelector->SetMaxVisibleRows(10);
 
-  grid->UpdateLayout(0.5);
+  // Vertical layout: each selector gets a full-width uppercase heading label on
+  // the row above it, then the selector spans the same width as the slider rows.
+  // Labels reuse the selector locale strings, uppercased to match the menu's
+  // capitalization convention; the translations themselves are unchanged.
+  //
+  // A caption's font scales with its height_percent (zoomy = h / glyphHeight), so
+  // the labels use the same ~2 height as the slider captions (sliderHeight*0.34 ≈
+  // 2.04) to read as small headings, while the selectors keep their height-3
+  // buttons for the larger selected/selectable item text.
+  auto uppercaseLabel = [](const char* localeKey) {
+    std::string text = TR(localeKey);
+    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+    return text;
+  };
+  // Heading captions share the selectors' font size (Gui2Button renders its
+  // caption at height - 0.6, so a height-3 button and a height-3 caption match).
+  constexpr float kCameraSectionCaptionHeight = 3.0f;
+  Gui2Caption* presetLabel =
+      new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, 56, kCameraSectionCaptionHeight,
+                      uppercaseLabel("camera_preset"));
+  Gui2Caption* cameraLabel =
+      new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, 56, kCameraSectionCaptionHeight,
+                      uppercaseLabel("camera_perspective"));
+  grid->AddView(presetLabel, 0, 0);
+  grid->AddView(presetSelector, 1, 0);
+  grid->AddView(cameraLabel, 2, 0);
+  grid->AddView(cameraSelector, 3, 0);
+  grid->AddView(sliderZoom, 4, 0);
+  grid->AddView(sliderFOV, 5, 0);
+  grid->AddView(sliderHeight, 6, 0);
+  grid->AddView(sliderAngleFactor, 7, 0);
 
-  sliderZoom->sig_OnChange.connect([this](...) { UpdateCamera(); });
-  sliderHeight->sig_OnChange.connect([this](...) { UpdateCamera(); });
-  sliderFOV->sig_OnChange.connect([this](...) { UpdateCamera(); });
-  sliderAngleFactor->sig_OnChange.connect([this](...) { UpdateCamera(); });
-  this->sig_OnClose.connect([this](...) { OnClose(); });
-
-  Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 30, 3,
+  Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 20, 3,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
-
-  buttonPerspective = new Gui2Button(windowManager, "cam_perspective", 0, 0, 30, 3, "");
-  buttonPerspective->sig_OnClick.connect([this](...) { CyclePerspective(); });
-
-  buttonPresetStandard = new Gui2Button(windowManager, "cam_preset_standard", 0, 0, 30, 3,
-                                        TR("camera_preset_standard"));
-  buttonPresetWidescreen = new Gui2Button(windowManager, "cam_preset_widescreen", 0, 0, 30, 3,
-                                          TR("camera_preset_widescreen"));
-  buttonPresetUltrawide = new Gui2Button(windowManager, "cam_preset_ultrawide", 0, 0, 30, 3,
-                                         TR("camera_preset_ultrawide"));
-
-  buttonPresetStandard->sig_OnClick.connect([this](...) { ApplyPreset(0.5f, 0.3f, 0.4f, 0.0f); });
-  buttonPresetWidescreen->sig_OnClick.connect([this](...) { ApplyPreset(0.6f, 0.2f, 0.5f, 0.1f); });
-  buttonPresetUltrawide->sig_OnClick.connect([this](...) { ApplyPreset(0.7f, 0.15f, 0.6f, 0.2f); });
-
-  Gui2Grid* presetGrid = new Gui2Grid(windowManager, "cam_presetgrid", 2, 36, 56, 22);
-  presetGrid->AddView(buttonPerspective, 0, 0);
-  presetGrid->AddView(buttonPresetStandard, 1, 0);
-  presetGrid->AddView(buttonPresetWidescreen, 2, 0);
-  presetGrid->AddView(buttonPresetUltrawide, 3, 0);
-  presetGrid->AddView(backButton, 4, 0);
-  presetGrid->UpdateLayout(0.5);
-
-  frame->AddView(presetGrid);
-  presetGrid->Show();
+  grid->AddView(backButton, 8, 0);
 
   frame->AddView(grid);
+  grid->UpdateLayout(0.5);
   grid->Show();
 
-  sliderZoom->SetFocus();
+  sliderZoom->sig_OnChange.connect([this](...) { OnManualChange(); });
+  sliderHeight->sig_OnChange.connect([this](...) { OnManualChange(); });
+  sliderFOV->sig_OnChange.connect([this](...) { OnManualChange(); });
+  sliderAngleFactor->sig_OnChange.connect([this](...) { OnManualChange(); });
+  this->sig_OnClose.connect([this](...) { OnClose(); });
 
+  e_CameraPerspective perspective;
   float zoom, height, fov, angleFactor;
-  GetGameTask()->GetMatch()->GetCameraParams(zoom, height, fov, angleFactor);
-
+  ReadCameraFromConfig(perspective, zoom, height, fov, angleFactor);
   sliderZoom->SetValue(zoom);
   sliderHeight->SetValue(height);
   sliderFOV->SetValue(fov);
   sliderAngleFactor->SetValue(angleFactor);
 
-  UpdatePerspectiveUI();
+  // Initialization priority (new users default to Broadcast Standard, but an
+  // existing user's saved camera is never overwritten) — see
+  // ResolveInitialCameraPreset. The presence of the "camera_perspective" key
+  // distinguishes "has saved camera config" from a first run: SelectPreset/
+  // SelectCamera write it and OnClose persists it, so it exists for anyone who
+  // has ever saved a camera setting.
+  const Properties* config = GetConfiguration();
+  const bool hasSavedCameraConfig = config->Exists("camera_perspective");
+  currentPreset = ResolveInitialCameraPreset(
+      hasSavedCameraConfig, config->Exists("camera_preset"),
+      config->Exists("camera_preset") ? config->Get("camera_preset").c_str() : "", perspective,
+      zoom, fov, height, angleFactor);
+  if (hasSavedCameraConfig) {
+    presetSelector->SetSelectedByName(GetCameraPreset(currentPreset).name);
+    cameraSelector->SetSelectedByName(PerspectiveLocaleKey(perspective));
+    SyncUI();
+  } else {
+    SelectPreset(e_CameraPreset::BroadcastStandard);
+  }
+
+  presetSelector->SetFocus();
 
   this->Show();
 }
 
 CameraPage::~CameraPage() {}
 
-void CameraPage::ApplyPreset(float zoom, float height, float fov, float angleFactor) {
-  // The presets are Broadcast-specific parameter bundles; they are disabled (and
-  // inert) while Vertical is selected.
-  if (GetGameTask()->GetMatch()->GetCameraPerspective() != e_CameraPerspective_Broadcast)
-    return;
-  sliderZoom->SetValue(zoom);
-  sliderHeight->SetValue(height);
-  sliderFOV->SetValue(fov);
-  sliderAngleFactor->SetValue(angleFactor);
-  UpdateCamera();
+void CameraPage::BuildPresetSelector() {
+  presetSelector = new Gui2Pulldown(windowManager, "cam_presetselector", 0, 0, 56, 3);
+  for (const CameraPresetDef& preset : CameraPresets())
+    presetSelector->AddEntry(TR(std::string("camera_preset_") + preset.localeKey), preset.name);
+  presetSelector->sig_OnChange.connect(
+      [this](...) { SelectPreset(SanitizeCameraPreset(presetSelector->GetSelected())); });
 }
 
-void CameraPage::CyclePerspective() {
-  Match* match = GetGameTask()->GetMatch();
-  // Broadcast -> Vertical -> Player -> Broadcast
-  e_CameraPerspective next;
-  switch (match->GetCameraPerspective()) {
-    case e_CameraPerspective_Broadcast:
-      next = e_CameraPerspective_Vertical;
-      break;
-    case e_CameraPerspective_Vertical:
-      next = e_CameraPerspective_Player;
-      break;
-    default:
-      next = e_CameraPerspective_Broadcast;
-      break;
+void CameraPage::BuildCameraSelector() {
+  cameraSelector = new Gui2Pulldown(windowManager, "cam_cameraselector", 0, 0, 56, 3);
+  cameraSelector->AddEntry(TR("camera_perspective_broadcast"), "camera_perspective_broadcast");
+  cameraSelector->AddEntry(TR("camera_perspective_vertical"), "camera_perspective_vertical");
+  cameraSelector->AddEntry(TR("camera_perspective_player"), "camera_perspective_player");
+  cameraSelector->sig_OnChange.connect([this](...) {
+    const std::string& selected = cameraSelector->GetSelected();
+    if (selected == "camera_perspective_vertical")
+      SelectCamera(e_CameraPerspective_Vertical);
+    else if (selected == "camera_perspective_player")
+      SelectCamera(e_CameraPerspective_Player);
+    else
+      SelectCamera(e_CameraPerspective_Broadcast);
+  });
+}
+
+void CameraPage::SelectPreset(e_CameraPreset preset) {
+  currentPreset = preset;
+  const CameraPresetDef& def = GetCameraPreset(preset);
+
+  applyingPreset = true;
+
+  if (CameraPresetPinsPerspective(preset)) {
+    GetConfiguration()->SetInt("camera_perspective", (int)def.perspective);
   }
-  match->SetCameraPerspective(next);
-  // Persist alongside the slider settings; saved to file on page close.
-  GetConfiguration()->SetInt("camera_perspective", (int)next);
-  UpdatePerspectiveUI();
+
+  // Every preset except Custom pins a full slider bundle, so applying one
+  // overwrites all four sliders (and selects the preset's camera).
+  if (CameraPresetDefinesValue(def.zoom))
+    sliderZoom->SetValue(def.zoom);
+  if (CameraPresetDefinesValue(def.fov))
+    sliderFOV->SetValue(def.fov);
+  if (CameraPresetDefinesValue(def.height))
+    sliderHeight->SetValue(def.height);
+  if (CameraPresetDefinesValue(def.angleFactor))
+    sliderAngleFactor->SetValue(def.angleFactor);
+
+  UpdateCamera();
+  applyingPreset = false;
+
+  SyncUI();
 }
 
-void CameraPage::UpdatePerspectiveUI() {
-  e_CameraPerspective perspective = GetGameTask()->GetMatch()->GetCameraPerspective();
-  bool isBroadcast = (perspective == e_CameraPerspective_Broadcast);
+void CameraPage::SelectCamera(e_CameraPerspective perspective) {
+  GetConfiguration()->SetInt("camera_perspective", (int)perspective);
+  e_CameraPerspective cfgPerspective;
+  float zoom, height, fov, angleFactor;
+  ReadCameraFromConfig(cfgPerspective, zoom, height, fov, angleFactor);
+  ApplyCameraToMatch(perspective, zoom, height, fov, angleFactor);
 
-  const char* perspectiveKey = "camera_perspective_broadcast";
-  if (perspective == e_CameraPerspective_Vertical)
-    perspectiveKey = "camera_perspective_vertical";
-  else if (perspective == e_CameraPerspective_Player)
-    perspectiveKey = "camera_perspective_player";
-  buttonPerspective->SetCaption(std::string(TR("camera_perspective")) + ": " + TR(perspectiveKey));
+  // Picking a camera by hand is a Custom setup; the applied slider values carry
+  // over unchanged.
+  currentPreset = e_CameraPreset::Custom;
+  SyncUI();
+}
 
-  // Mode-specific meaning for the fourth slider (same stored setting). In
-  // Broadcast it is the classic lateral "Angle" pan; in Vertical it is the
-  // adaptive "Aim" strength; in Player it is the look-ahead distance ahead of
-  // the controlled player.
-  const char* fourthKey = "camera_angle";
-  if (perspective == e_CameraPerspective_Vertical)
-    fourthKey = "camera_aim";
-  else if (perspective == e_CameraPerspective_Player)
-    fourthKey = "camera_lookahead";
-  sliderAngleFactor->SetCaption(TR(fourthKey));
+void CameraPage::OnManualChange() {
+  UpdateCamera();
+  if (applyingPreset || currentPreset == e_CameraPreset::Custom)
+    return;
+  // Editing a slider by hand leaves the preset behind without resetting values.
+  currentPreset = e_CameraPreset::Custom;
+  SyncUI();
+}
 
-  // The three presets are tuned for the Broadcast view only; gray them out (and
-  // make them non-clickable) in Vertical and Player mode. The Back button stays
-  // enabled.
-  buttonPresetStandard->SetActive(isBroadcast);
-  buttonPresetWidescreen->SetActive(isBroadcast);
-  buttonPresetUltrawide->SetActive(isBroadcast);
+void CameraPage::SyncUI() {
+  const e_CameraPerspective perspective = (e_CameraPerspective)GetConfiguration()->GetInt(
+      "camera_perspective", _default_CameraPerspective);
+
+  // Presets are starting configurations, not locked ones: the camera selector
+  // and every slider stay enabled and editable under any preset, so the user
+  // can tweak a preset's settings immediately. The displayed selections and the
+  // mode-specific fourth-slider label follow the live perspective/preset.
+  // SetSelectedByName only updates the caption (it does not emit sig_OnChange),
+  // so refreshing the preset display here cannot re-enter SelectPreset.
+  presetSelector->SetSelectedByName(GetCameraPreset(currentPreset).name);
+  cameraSelector->SetSelectedByName(PerspectiveLocaleKey(perspective));
+  sliderAngleFactor->SetCaption(TR(AngleFactorLocaleKey(perspective)));
 }
 
 void CameraPage::OnClose() {
   if (Verbose())
     printf("saving camera settings\n");
+  GetConfiguration()->Set("camera_preset", std::string(GetCameraPreset(currentPreset).name));
   GetConfiguration()->SaveFile(GetConfigFilename());
 }
 
@@ -168,6 +257,32 @@ void CameraPage::UpdateCamera() {
   GetConfiguration()->Set("camera_height", sliderHeight->GetValue());
   GetConfiguration()->Set("camera_fov", sliderFOV->GetValue());
   GetConfiguration()->Set("camera_anglefactor", sliderAngleFactor->GetValue());
-  GetGameTask()->GetMatch()->SetCameraParams(sliderZoom->GetValue(), sliderHeight->GetValue(),
-                                             sliderFOV->GetValue(), sliderAngleFactor->GetValue());
+  e_CameraPerspective perspective;
+  float zoom, height, fov, angleFactor;
+  ReadCameraFromConfig(perspective, zoom, height, fov, angleFactor);
+  ApplyCameraToMatch(perspective, sliderZoom->GetValue(), sliderHeight->GetValue(),
+                     sliderFOV->GetValue(), sliderAngleFactor->GetValue());
+}
+
+void CameraPage::ReadCameraFromConfig(e_CameraPerspective& perspective, float& zoom, float& height,
+                                      float& fov, float& angleFactor) const {
+  // The config is the shared source of truth for both entry points; match.cpp
+  // reads these same keys (with these same defaults) when a match starts.
+  perspective = (e_CameraPerspective)GetConfiguration()->GetInt("camera_perspective",
+                                                                _default_CameraPerspective);
+  zoom = GetConfiguration()->GetReal("camera_zoom", _default_CameraZoom);
+  height = GetConfiguration()->GetReal("camera_height", _default_CameraHeight);
+  fov = GetConfiguration()->GetReal("camera_fov", _default_CameraFOV);
+  angleFactor = GetConfiguration()->GetReal("camera_anglefactor", _default_CameraAngleFactor);
+}
+
+void CameraPage::ApplyCameraToMatch(e_CameraPerspective perspective, float zoom, float height,
+                                    float fov, float angleFactor) {
+  // Pre-game (main menu) there is no live match; the next match reads the config
+  // at startup. In-game, keep the running match in sync immediately.
+  Match* match = GetGameTask()->GetMatch();
+  if (!match)
+    return;
+  match->SetCameraPerspective(perspective);
+  match->SetCameraParams(zoom, height, fov, angleFactor);
 }

@@ -167,6 +167,9 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   Gui2Button* buttonGameplay =
       new Gui2Button(windowManager, "button_gameplay", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("settings_gameplay"));
+  Gui2Button* buttonCamera =
+      new Gui2Button(windowManager, "button_camera", 0, 0, 30, 4,
+                     Localization::GetInstance().Translate("settings_camera"));
   Gui2Button* buttonController =
       new Gui2Button(windowManager, "button_controller", 0, 0, 30, 4,
                      Localization::GetInstance().Translate("settings_controller"));
@@ -182,6 +185,7 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
                                           Localization::GetInstance().Translate("action_back"));
 
   buttonGameplay->sig_OnClick.connect([this](...) { GoGameplay(); });
+  buttonCamera->sig_OnClick.connect([this](...) { GoCamera(); });
   buttonController->sig_OnClick.connect([this](...) { GoController(); });
   buttonGraphics->sig_OnClick.connect([this](...) { GoGraphics(); });
   buttonAudio->sig_OnClick.connect([this](...) { GoAudio(); });
@@ -191,11 +195,13 @@ SettingsPage::SettingsPage(Gui2WindowManager* windowManager, const Gui2PageData&
   Gui2Grid* grid = new Gui2Grid(windowManager, "settingsgrid", 2, 8, 66, 58);
 
   grid->AddView(buttonGameplay, 0, 0);
-  grid->AddView(buttonController, 1, 0);
-  grid->AddView(buttonGraphics, 2, 0);
-  grid->AddView(buttonAudio, 3, 0);
-  grid->AddView(buttonLanguage, 4, 0);
-  grid->AddView(buttonBack, 5, 0);
+  // CAMERA sits directly below GAMEPLAY as the second entry.
+  grid->AddView(buttonCamera, 1, 0);
+  grid->AddView(buttonController, 2, 0);
+  grid->AddView(buttonGraphics, 3, 0);
+  grid->AddView(buttonAudio, 4, 0);
+  grid->AddView(buttonLanguage, 5, 0);
+  grid->AddView(buttonBack, 6, 0);
 
   grid->UpdateLayout(0.5);
 
@@ -240,6 +246,13 @@ void SettingsPage::Process() {
 
 void SettingsPage::GoGameplay() {
   CreatePage(e_PageID_Gameplay);
+}
+
+// Opens the same CameraPage the in-game menu uses, so both entry points share one
+// implementation and one saved camera configuration. Back returns here via the
+// page path.
+void SettingsPage::GoCamera() {
+  CreatePage(e_PageID_Camera);
 }
 
 void SettingsPage::GoController() {
