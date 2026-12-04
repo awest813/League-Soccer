@@ -1,5 +1,9 @@
 #include "cameramenu.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
 #include "../main.hpp"
 #include "utils/localization.hpp"
 
@@ -45,9 +49,17 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // The frame must be constructed (and its background image registered with the
   // scene) BEFORE the sliders, so the opaque Dark1 backdrop is drawn behind them
   // rather than on top of them. See the draw-order note on CameraFrame.
-  CameraFrame* frame = new CameraFrame(windowManager, "camframe", 20, 20, 60, 60);
+  // Use the same blue-panel dimensions as the main in-game pause menu (Esc),
+  // Gui2Frame(10, 8, 80, 84), so the growing control set fits inside the panel.
+  CameraFrame* frame = new CameraFrame(windowManager, "camframe", 10, 8, 80, 84);
   this->AddView(frame);
   frame->Show();
+
+  auto uppercaseLabel = [](const char* localeKey) {
+    std::string text = TR(localeKey);
+    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+    return text;
+  };
 
   sliderZoom = new Gui2Slider(windowManager, "camzoomslider", 0, 0, 27, 6, TR("camera_zoom"));
   sliderHeight = new Gui2Slider(windowManager, "camheightslider", 0, 0, 27, 6, TR("camera_height"));
@@ -62,6 +74,20 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
                             _default_CameraFOV);
   sliderAngleFactor->AddHelperValue(Vector3(80, 80, 250), TR("settings_factory_default"),
                                     _default_CameraAngleFactor);
+
+  // Two independent player-name font-size settings, snapped via the sliders'
+  // quantization so no intermediate value is reachable. Labels are uppercased to
+  // match the page's heading captions.
+  // Player Indicator Font Size: the above-player name caption (5 steps).
+  sliderPlayerIndicatorFont =
+      new Gui2Slider(windowManager, "camplayerindicatorfontslider", 0, 0, 27, 6,
+                     uppercaseLabel("camera_player_indicator_font_size"));
+  sliderPlayerIndicatorFont->SetQuantization(5);
+  // HUD Player Indicator Font Size: the bottom-corner active-player name
+  // captions (3 steps).
+  sliderHudIndicatorFont = new Gui2Slider(windowManager, "camhudindicatorfontslider", 0, 0, 27, 6,
+                                          uppercaseLabel("camera_hud_player_indicator_font_size"));
+  sliderHudIndicatorFont->SetQuantization(3);
 
   Gui2Caption* title =
       new Gui2Caption(windowManager, "caption_camera", 2, 2, 56, 3, TR("camera_title"));
@@ -84,11 +110,6 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // the labels use the same ~2 height as the slider captions (sliderHeight*0.34 ≈
   // 2.04) to read as small headings, while the selectors keep their height-3
   // buttons for the larger selected/selectable item text.
-  auto uppercaseLabel = [](const char* localeKey) {
-    std::string text = TR(localeKey);
-    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
-    return text;
-  };
   // A Gui2Caption renders its text at its own height, while a Gui2Button renders
   // its caption at (button height - 0.6). So the height-3 selector buttons and
   // popup entries render text at an effective 2.4. Keeping these headings at 2.0
@@ -108,11 +129,13 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   grid->AddView(sliderFOV, 5, 0);
   grid->AddView(sliderHeight, 6, 0);
   grid->AddView(sliderAngleFactor, 7, 0);
+  grid->AddView(sliderPlayerIndicatorFont, 8, 0);
+  grid->AddView(sliderHudIndicatorFont, 9, 0);
 
   Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 20, 3,
                                           Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
-  grid->AddView(backButton, 8, 0);
+  grid->AddView(backButton, 10, 0);
 
   frame->AddView(grid);
   grid->UpdateLayout(0.5);
@@ -122,6 +145,11 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   sliderHeight->sig_OnChange.connect([this](...) { OnManualChange(); });
   sliderFOV->sig_OnChange.connect([this](...) { OnManualChange(); });
   sliderAngleFactor->sig_OnChange.connect([this](...) { OnManualChange(); });
+  // The two indicator font sizes are independent of camera preset/perspective,
+  // so they deliberately do not route through OnManualChange (which would flip
+  // the preset to Custom).
+  sliderPlayerIndicatorFont->sig_OnChange.connect([this](...) { OnPlayerIndicatorFontChange(); });
+  sliderHudIndicatorFont->sig_OnChange.connect([this](...) { OnHudIndicatorFontChange(); });
   this->sig_OnClose.connect([this](...) { OnClose(); });
 
   e_CameraPerspective perspective;
@@ -131,6 +159,19 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   sliderHeight->SetValue(height);
   sliderFOV->SetValue(fov);
   sliderAngleFactor->SetValue(angleFactor);
+
+  // Load both indicator font sizes from config (default 100% each). Independent
+  // of the camera preset/perspective resolution below.
+  {
+    const int playerPosition = CameraPlayerIndicatorPositionFromPercent(
+        GetConfiguration()->GetReal("camera_player_indicator_font_size", 100.0f));
+    sliderPlayerIndicatorFont->SetValue((float)playerPosition / 4.0f);
+    UpdatePlayerIndicatorFontValueText();
+
+    const int hudPosition = CameraHudIndicatorPositionFromPercent(ReadHudIndicatorFontPercent());
+    sliderHudIndicatorFont->SetValue((float)hudPosition / 2.0f);
+    UpdateHudIndicatorFontValueText();
+  }
 
   // Initialization priority (new users default to Broadcast Standard, but an
   // existing user's saved camera is never overwritten) — see
@@ -276,6 +317,57 @@ void CameraPage::ReadCameraFromConfig(e_CameraPerspective& perspective, float& z
   height = GetConfiguration()->GetReal("camera_height", _default_CameraHeight);
   fov = GetConfiguration()->GetReal("camera_fov", _default_CameraFOV);
   angleFactor = GetConfiguration()->GetReal("camera_anglefactor", _default_CameraAngleFactor);
+}
+
+// The HUD player-indicator size reads the new key, falling back to the legacy
+// key so existing users keep their previously selected size. Defaults to 100%.
+float CameraPage::ReadHudIndicatorFontPercent() const {
+  return ResolveCameraHudIndicatorPercent(
+      GetConfiguration()->Exists("camera_hud_player_indicator_font_size"),
+      GetConfiguration()->GetReal("camera_hud_player_indicator_font_size", 100.0f),
+      GetConfiguration()->Exists(kCameraIndicatorFontSizeLegacyKey),
+      GetConfiguration()->GetReal(kCameraIndicatorFontSizeLegacyKey, 100.0f));
+}
+
+float CameraPage::ReadHudIndicatorFontScaleFromConfig() const {
+  return CameraHudIndicatorScale(
+      CameraHudIndicatorPositionFromPercent(ReadHudIndicatorFontPercent()));
+}
+
+float CameraPage::ReadPlayerIndicatorFontScaleFromConfig() const {
+  return CameraPlayerIndicatorScale(CameraPlayerIndicatorPositionFromPercent(
+      GetConfiguration()->GetReal("camera_player_indicator_font_size", 100.0f)));
+}
+
+void CameraPage::OnHudIndicatorFontChange() {
+  const int position = CameraHudIndicatorPositionFromValue(sliderHudIndicatorFont->GetValue());
+  GetConfiguration()->Set("camera_hud_player_indicator_font_size",
+                          (float)CameraHudIndicatorPercent(position));
+  UpdateHudIndicatorFontValueText();
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshPlayerHUDIndicatorScale();
+}
+
+void CameraPage::OnPlayerIndicatorFontChange() {
+  const int position =
+      CameraPlayerIndicatorPositionFromValue(sliderPlayerIndicatorFont->GetValue());
+  GetConfiguration()->Set("camera_player_indicator_font_size",
+                          (float)CameraPlayerIndicatorPercent(position));
+  UpdatePlayerIndicatorFontValueText();
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshPlayerIndicatorScale();
+}
+
+void CameraPage::UpdateHudIndicatorFontValueText() {
+  const int position = CameraHudIndicatorPositionFromValue(sliderHudIndicatorFont->GetValue());
+  sliderHudIndicatorFont->SetValueText(std::to_string(CameraHudIndicatorPercent(position)) + "%");
+}
+
+void CameraPage::UpdatePlayerIndicatorFontValueText() {
+  const int position =
+      CameraPlayerIndicatorPositionFromValue(sliderPlayerIndicatorFont->GetValue());
+  sliderPlayerIndicatorFont->SetValueText(std::to_string(CameraPlayerIndicatorPercent(position)) +
+                                          "%");
 }
 
 void CameraPage::ApplyCameraToMatch(e_CameraPerspective perspective, float zoom, float height,

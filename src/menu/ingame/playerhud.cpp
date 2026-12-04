@@ -5,6 +5,8 @@
 #include <string>
 
 #include "../../data/playerdata.hpp"
+#include "../../main.hpp"
+#include "../../onthepitch/camerapresets.hpp"
 #include "../../onthepitch/humangamer.hpp"
 #include "../../onthepitch/match.hpp"
 #include "../../onthepitch/player/controller/humancontroller.hpp"
@@ -18,6 +20,7 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     : Gui2View(windowManager, "player_hud", 0, 0, 100, 100), match(match) {
   Vector3 textColor = 255;
   Vector3 textOutlineColor = 0;
+  indicatorScale = 1.0f;
 
   // Translucent backing plates
   for (int t = 0; t < 2; t++) {
@@ -104,14 +107,63 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
     lastPowerGauge[i] = -1.0f;
   }
 
+  ReloadIndicatorScale();
+
   this->Show();
 }
 
 Gui2PlayerHUD::~Gui2PlayerHUD() {}
 
+float Gui2PlayerHUD::ReadHudIndicatorPercent() const {
+  return ResolveCameraHudIndicatorPercent(
+      GetConfiguration()->Exists("camera_hud_player_indicator_font_size"),
+      GetConfiguration()->GetReal("camera_hud_player_indicator_font_size", 100.0f),
+      GetConfiguration()->Exists(kCameraIndicatorFontSizeLegacyKey),
+      GetConfiguration()->GetReal(kCameraIndicatorFontSizeLegacyKey, 100.0f));
+}
+
+void Gui2PlayerHUD::ReloadIndicatorScale() {
+  const int position = CameraHudIndicatorPositionFromPercent(ReadHudIndicatorPercent());
+  const float scale = CameraHudIndicatorScale(position);
+
+  // Grow each name caption in place to fit the larger text. Each slot keeps its
+  // OWN x (home ~6.8, away ~78.8) and y (92.2), read back from the caption, so
+  // the away name is never moved into the home slot (a regression that made both
+  // names overlap on the left). At 100% (scale 1.0) this restores the exact
+  // original geometry, so the default is unchanged. The caption box keeps its
+  // original bottom edge while its height grows upward; because the glyph is
+  // vertically centered inside the box, that alone would push the enlarged text
+  // up by half the growth. Nudge the box down by kIndicatorVerticalAlignment *
+  // the glyph-height growth (~35%, within the requested 30-40%) so the enlarged
+  // text stays roughly on the original baseline instead of floating above it.
+  for (int t = 0; t < 2; t++) {
+    constexpr float kBaseWidth = 15.2f;
+    constexpr float kBaseHeight = 2.8f;
+    constexpr float kIndicatorVerticalAlignment = 0.35f;
+
+    float baseX = 0.0f;
+    float baseY = 0.0f;
+    playerNameCaption[t]->GetPosition(baseX, baseY);
+
+    const float newHeight = kBaseHeight * scale;
+    const float newWidth = kBaseWidth * scale;
+    const float newTop = baseY - kIndicatorVerticalAlignment * (newHeight - kBaseHeight);
+    playerNameCaption[t]->SetPosition(baseX, newTop);
+    playerNameCaption[t]->SetSize(newWidth, newHeight);
+    playerNameCaption[t]->Redraw();
+  }
+
+  indicatorScale = scale;
+}
+
 void Gui2PlayerHUD::Put() {
   if (!match)
     return;
+
+  // Pick up a live HUD player-indicator font-size change from the camera page.
+  const int position = CameraHudIndicatorPositionFromPercent(ReadHudIndicatorPercent());
+  if (std::fabs(CameraHudIndicatorScale(position) - indicatorScale) > 1e-4f)
+    ReloadIndicatorScale();
 
   // Query human or designated player for Team 0 & Team 1
   for (int t = 0; t < 2; t++) {

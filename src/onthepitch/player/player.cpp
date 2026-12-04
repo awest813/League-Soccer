@@ -20,6 +20,7 @@
 #include "../match.hpp"
 #include "../team.hpp"
 #include "base/geometry/triangle.hpp"
+#include "../camerapresets.hpp"
 #include "controller/elizacontroller.hpp"
 #include "controller/strategies/strategy.hpp"
 #include "utils/localization.hpp"
@@ -37,6 +38,7 @@ Player::Player(Team* team, PlayerData* playerData)
   SetDesiredTimeToBall_ms(0);
   manMarkingID = -1;
   buf_nameCaption = "...";
+  indicatorScale = 1.0f;
   buf_debugCaption = "debug";
   nameCaption = nullptr;
   debugCaption = nullptr;
@@ -108,6 +110,7 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode,
                       1, 2.0, playerData->GetLastName());
   nameCaption->SetTransparency(0.3f);
   GetMenuTask()->GetWindowManager()->GetRoot()->AddView(nameCaption);
+  ApplyIndicatorFontSize();
   debugCaption = new Gui2Caption(GetMenuTask()->GetWindowManager(),
                                  "game_player_debug_" + int_to_str(id), 0, 0, 1, 1.6, "debug");
   GetMenuTask()->GetWindowManager()->GetRoot()->AddView(debugCaption);
@@ -455,6 +458,29 @@ void Player::FetchPutBuffers(unsigned long putTime_ms) {
   fetchedbuf_debugCaptionColor = buf_debugCaptionColor;
 }
 
+float Player::IndicatorFontTargetScale() const {
+  // Snap the stored percentage to the nearest supported step, so an out-of-range
+  // or hand-edited config value still lands on one of the five discrete sizes.
+  const float rawPercent = GetConfiguration()->GetReal("camera_player_indicator_font_size", 100.0f);
+  const float percent = std::clamp(rawPercent, 100.0f, 300.0f);
+  const int position =
+      CameraPlayerIndicatorPositionFromPercent(std::round(percent / 50.0f) * 50.0f);
+  return CameraPlayerIndicatorScale(position);
+}
+
+void Player::ApplyIndicatorFontSize() {
+  const float scale = IndicatorFontTargetScale();
+
+  // Scale the above-player name caption about its top-left origin. Put2D centers
+  // it on the cursor using the live w/h, so the enlarged text stays centered and
+  // grows upward. At 100% (scale 1.0) the size is the original 1 x 2.0.
+  if (nameCaption) {
+    nameCaption->SetSize(scale, 2.0f * scale);
+    nameCaption->Redraw();
+  }
+  indicatorScale = scale;
+}
+
 void Player::Put2D() {
   if (GetDebugMode() == e_DebugMode_AI) {
     if (GetManMarkingID() != -1 && team->GetID() == 1) {
@@ -495,6 +521,9 @@ void Player::Put2D() {
   }
 
   if (fetchedbuf_nameCaptionShowCondition) {
+    // Pick up a live Player Indicator Font Size change from the camera page.
+    if (std::fabs(IndicatorFontTargetScale() - indicatorScale) > 1e-4f)
+      ApplyIndicatorFontSize();
     // Vector3 captionPos3D = fetchedbuf_nameCaptionPos;
     // Vector3 captionPos2D = GetProjectedCoord(captionPos3D, match->GetCamera());
     Vector3 captionPos3D =

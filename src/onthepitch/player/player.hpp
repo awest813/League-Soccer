@@ -89,6 +89,13 @@ public:
   void Put2D();
   void Hide2D();
 
+  // Reads the Player Indicator Font Size from the configuration and resizes the
+  // above-player name caption accordingly. 100% preserves the original size.
+  void ApplyIndicatorFontSize();
+  // The scale the above-player caption should currently use (snapped to one of
+  // the five supported steps). Lets Put2D detect a live config change cheaply.
+  float IndicatorFontTargetScale() const;
+
   void GiveYellowCard(unsigned long giveTime_ms) {
     cards++;
     cardEffectiveTime_ms = giveTime_ms;
@@ -147,6 +154,8 @@ protected:
 
   Gui2Caption* nameCaption;
   Gui2Caption* debugCaption;
+
+  float indicatorScale;
 
   std::shared_ptr<MenuTask> menuTask;
 

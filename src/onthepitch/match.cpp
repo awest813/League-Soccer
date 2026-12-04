@@ -967,6 +967,23 @@ void Match::SetCameraParams(float zoom, float height, float fov, float angleFact
   cameraUserAngleFactor = angleFactor;
 }
 
+void Match::RefreshPlayerHUDIndicatorScale() {
+  if (playerHUD)
+    playerHUD->ReloadIndicatorScale();
+}
+
+void Match::RefreshPlayerIndicatorScale() {
+  for (int t = 0; t < 2; t++) {
+    Team* team = GetTeam(t);
+    if (!team)
+      continue;
+    for (const std::unique_ptr<Player>& player : team->GetAllPlayers()) {
+      if (player)
+        player->ApplyIndicatorFontSize();
+    }
+  }
+}
+
 Vector3 Match::CameraRelativeDirection(const Vector3& deviceDir) const {
   // Broadcast is aligned so that world axes already match screen directions; return
   // the input unchanged to keep its controls byte-for-byte identical.

@@ -52,6 +52,10 @@ protected:
   void SelectCamera(e_CameraPerspective perspective);
   void OnManualChange();
   void SyncUI();
+  void OnHudIndicatorFontChange();
+  void OnPlayerIndicatorFontChange();
+  void UpdateHudIndicatorFontValueText();
+  void UpdatePlayerIndicatorFontValueText();
 
   // Reads the persisted camera (perspective + four sliders) from the
   // configuration, which is the single source of truth shared by both the
@@ -59,6 +63,16 @@ protected:
   // Match instance exists.
   void ReadCameraFromConfig(e_CameraPerspective& perspective, float& zoom, float& height,
                             float& fov, float& angleFactor) const;
+  // Reads the persisted HUD player-indicator font scale from the config (100%
+  // when absent, falling back to the legacy key for existing users). Independent
+  // of camera preset/perspective.
+  float ReadHudIndicatorFontScaleFromConfig() const;
+  // The stored HUD player-indicator percentage (new key, falling back to the
+  // legacy key; 100% when neither is present).
+  float ReadHudIndicatorFontPercent() const;
+  // Reads the persisted above-player indicator font scale from the config
+  // (100% when absent). Independent of camera preset/perspective.
+  float ReadPlayerIndicatorFontScaleFromConfig() const;
   // Pushes the given camera onto the live match, if one exists (in-game). The
   // config is always written separately; pre-game the next match picks the config
   // up at startup.
@@ -72,6 +86,8 @@ protected:
   Gui2Slider* sliderHeight;
   Gui2Slider* sliderFOV;
   Gui2Slider* sliderAngleFactor;
+  Gui2Slider* sliderPlayerIndicatorFont;
+  Gui2Slider* sliderHudIndicatorFont;
 
   e_CameraPreset currentPreset;
   bool applyingPreset;  // guards against programmatic slider updates counting as manual edits

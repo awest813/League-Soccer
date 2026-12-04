@@ -217,6 +217,13 @@ public:
   void GetCameraParams(float& zoom, float& height, float& fov, float& angleFactor);
   void SetCameraParams(float zoom, float height, float fov, float angleFactor);
 
+  // Applies the current indicator font size from the configuration to the
+  // player-name HUD captions (used by the camera settings page on change).
+  void RefreshPlayerHUDIndicatorScale();
+  // Applies the current above-player indicator font size to every player's name
+  // caption (used by the camera settings page on change).
+  void RefreshPlayerIndicatorScale();
+
   e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
   void SetCameraPerspective(e_CameraPerspective perspective) {
     if (perspective == cameraPerspective)

@@ -184,6 +184,90 @@ inline void ApplyCameraPreset(e_CameraPreset id, CameraMenuState& state) {
 // the user can adjust the result immediately. Any manual camera or slider
 // change simply falls back to Custom while keeping the applied values.
 
+// The two player-name font-size settings are separate controls on the camera
+// page. Each slider quantizes to N positions; each position maps to a text
+// scale. They drive two distinct displays:
+//   * HUD Player Indicator Font Size -> the bottom-corner active-player name
+//     captions in Gui2PlayerHUD (3 steps: 100/150/200%).
+//   * Player Indicator Font Size -> the above-player name caption drawn by
+//     Player::Put2D (5 steps: 100/150/200/250/300%).
+inline int CameraHudIndicatorPositionFromValue(float sliderValue) {
+  int position = (int)std::lround(sliderValue * 2.0f);
+  if (position < 0)
+    position = 0;
+  if (position > 2)
+    position = 2;
+  return position;
+}
+
+inline float CameraHudIndicatorScale(int position) {
+  static const float kScales[3] = {1.0f, 1.5f, 2.0f};
+  if (position < 0)
+    position = 0;
+  if (position > 2)
+    position = 2;
+  return kScales[position];
+}
+
+inline int CameraHudIndicatorPercent(int position) {
+  return (int)std::lround(CameraHudIndicatorScale(position) * 100.0f);
+}
+
+inline int CameraHudIndicatorPositionFromPercent(float percent) {
+  for (int position = 2; position >= 0; position--) {
+    if (percent >= CameraHudIndicatorPercent(position) - 0.5f)
+      return position;
+  }
+  return 0;
+}
+
+inline int CameraPlayerIndicatorPositionFromValue(float sliderValue) {
+  int position = (int)std::lround(sliderValue * 4.0f);
+  if (position < 0)
+    position = 0;
+  if (position > 4)
+    position = 4;
+  return position;
+}
+
+inline float CameraPlayerIndicatorScale(int position) {
+  static const float kScales[5] = {1.0f, 1.5f, 2.0f, 2.5f, 3.0f};
+  if (position < 0)
+    position = 0;
+  if (position > 4)
+    position = 4;
+  return kScales[position];
+}
+
+inline int CameraPlayerIndicatorPercent(int position) {
+  return (int)std::lround(CameraPlayerIndicatorScale(position) * 100.0f);
+}
+
+inline int CameraPlayerIndicatorPositionFromPercent(float percent) {
+  for (int position = 4; position >= 0; position--) {
+    if (percent >= CameraPlayerIndicatorPercent(position) - 0.5f)
+      return position;
+  }
+  return 0;
+}
+
+// The HUD player-indicator size was originally stored under this key. It has
+// been renamed to camera_hud_player_indicator_font_size, but existing configs
+// that only have the old key must keep their previously selected size.
+inline const char* const kCameraIndicatorFontSizeLegacyKey = "camera_indicator_font_size";
+
+// Resolves the stored HUD player-indicator percentage, preferring the renamed
+// key (hasNew) over the legacy one (legacyPercent). Returns 100% when neither
+// was stored. Keeps the backward-compat rule in one place for the menu and HUD.
+inline float ResolveCameraHudIndicatorPercent(bool hasNew, float newPercent, bool hasLegacy,
+                                              float legacyPercent) {
+  if (hasNew)
+    return newPercent;
+  if (hasLegacy)
+    return legacyPercent;
+  return 100.0f;
+}
+
 }  // namespace blunted
 
 #endif
