@@ -89,14 +89,16 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     std::transform(text.begin(), text.end(), text.begin(), ::toupper);
     return text;
   };
-  // Heading captions share the selectors' font size (Gui2Button renders its
-  // caption at height - 0.6, so a height-3 button and a height-3 caption match).
-  constexpr float kCameraSectionCaptionHeight = 3.0f;
-  Gui2Caption* presetLabel =
-      new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, 56, kCameraSectionCaptionHeight,
-                      uppercaseLabel("camera_preset"));
+  // A Gui2Caption renders its text at its own height, while a Gui2Button renders
+  // its caption at (button height - 0.6). So the height-3 selector buttons and
+  // popup entries render text at an effective 2.4. Keeping these headings at 2.0
+  // (matching the slider-label captions at sliderHeight*0.34) makes them read
+  // smaller than the selector text, restoring the intended hierarchy.
+  constexpr float kCameraHeadingHeight = 2.0f;
+  Gui2Caption* presetLabel = new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, 56,
+                                             kCameraHeadingHeight, uppercaseLabel("camera_preset"));
   Gui2Caption* cameraLabel =
-      new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, 56, kCameraSectionCaptionHeight,
+      new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, 56, kCameraHeadingHeight,
                       uppercaseLabel("camera_perspective"));
   grid->AddView(presetLabel, 0, 0);
   grid->AddView(presetSelector, 1, 0);
