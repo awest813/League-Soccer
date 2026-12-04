@@ -23,6 +23,22 @@
 
 const unsigned int replaySize_ms = 10000;
 const unsigned int camPosSize = 150;           // 180; //130
+// Player camera tuning (initial experimental defaults).
+//   Turn delay: how long a body-facing direction must stay stable before the
+//   camera commits to turning toward it. Every meaningful new direction
+//   REPLACES the pending one and restarts this window, so rapid direction
+//   changes never queue obsolete turns.
+//   Yaw easing time-constant (seconds): the rendered yaw exponentially
+//   approaches its target (frame-rate independent, never overshoots). Smaller =
+//   snappier. The ball-tracking mode uses this directly; the ball-carrier mode
+//   only re-targets after its one-second stability countdown expires.
+const float kPlayerCamYawApproachSec = 0.25f;
+//   Position/pitch follow smoothing time constant for the ordinary (non-switch)
+//   follow; position is derived from the RENDERED yaw so it stays coherent.
+const float kPlayerCamFollowSmoothSec = 0.12f;
+//   Player-switch blend duration (manual and automatic), so a switch stays
+//   responsive and does not wait on the ball-carrier stability countdown.
+const float playerCamBlendDuration = 0.35f;
 const float excitementEventDecayRate = 0.99f;  // per 10ms tick
 const float crowdGainUpdateThreshold = 0.001f;
 
@@ -959,6 +975,58 @@ Vector3 Match::CameraRelativeDirection(const Vector3& deviceDir) const {
   return blunted::CameraRelativeDirection(deviceDir, cameraNodeOrientation);
 }
 
+Player* Match::GetPlayerCameraTarget() {
+  // Resolve the locally controlled player fresh every frame; never cache the
+  // pointer across frames (the selection can change or the player can be
+  // substituted out at any time).
+  Team* team = teams[0].get();
+  if (!team)
+    return 0;
+  const std::vector<HumanGamer*>& gamers = team->GetHumanGamers();
+  if (gamers.empty())
+    return 0;
+  int playerID = gamers[0]->GetSelectedPlayerID();
+  if (playerID < 0)
+    return 0;
+  Player* player = team->GetPlayer(playerID);
+  if (!player || !player->IsActive())
+    return 0;
+  return player;
+}
+
+void Match::NotifyManualPlayerSwitch() {
+  cameraYawSerial++;
+  // Handled on the next UpdateIngameCamera: restart the transition from the
+  // current interpolated pose so the switch feels responsive but not snappy.
+  playerCamPendingManualSwitch = true;
+  playerCamPendingAutoSwitch = false;
+}
+
+void Match::NotifyAutoPlayerSwitch() {
+  cameraYawSerial++;
+  // Only update the destination: if a transition is already running we must not
+  // restart it, otherwise rapid possession changes would keep the camera in a
+  // perpetual blend.
+  playerCamPendingAutoSwitch = true;
+  playerCamPendingManualSwitch = false;
+}
+
+void Match::ResetPlayerCamera() {
+  playerCamInitialized = false;
+  playerCamBlending = false;
+  playerCamPendingManualSwitch = false;
+  playerCamPendingAutoSwitch = false;
+  playerCamYaw = 0.0f;
+  playerCamPitch = 0.0f;
+  playerCamPosition = Vector3(0, 0, 0);
+  playerCamCarrierFacing.Reset(0.0f);
+  playerCamCarrierLatch.Reset();
+  playerCamHaveBallYaw = false;
+  playerCamBallYaw = 0.0f;
+  playerCamLastUpdate_ms = GetActualTime_ms();
+  playerCamPrevPerspective = cameraPerspective;
+}
+
 void Match::UpdateIngameCamera() {
   // camera
 
@@ -1214,6 +1282,189 @@ void Match::UpdateIngameCamera() {
       // mapping is unchanged.
       cameraFOV = 12.0f + cameraUserFOV * 80.0f;
       cameraNearCap = 1.0f;
+      cameraFarCap = 280;
+
+    } else if (cameraPerspective == e_CameraPerspective_Player) {
+      // Player / third-person follow cam. The camera FACING is chosen by one of
+      // two modes and the rendered yaw eases toward that target (never snaps):
+      //
+      //   Ball-tracking (controlled player does NOT have the ball): face toward
+      //   the ball, continuously, with no stability delay, so the ball and the
+      //   surrounding play stay framed even while the player is stationary.
+      //
+      //   Ball-carrier (controlled player HAS the ball): follow the player's
+      //   BODY facing (GetBodyDirectionVec) behind a one-second stability
+      //   countdown so the camera holds still while they turn to read the pitch.
+      //
+      // Camera POSITION is always derived from the RENDERED yaw (never the
+      // target), so it stays spatially coherent while the view rotates.
+      //
+      // Leaving Player mode discards all of this state (playerCamPrevPerspective
+      // is reset by SetCameraPerspective), so re-entering is a fresh activation.
+      Player* target = GetPlayerCameraTarget();
+      if (playerCamPrevPerspective != e_CameraPerspective_Player) {
+        // Perspective changed (Broadcast/Vertical -> Player): fresh activation,
+        // discard any stale transition/yaw state.
+        ResetPlayerCamera();
+      }
+      playerCamPrevPerspective = e_CameraPerspective_Player;
+
+      // No valid selected player: freeze the complete last valid camera pose
+      // (position, yaw, pitch, projection). Do not fall back to the ball or
+      // another player, and do not touch the camera outputs at all.
+      if (!target) {
+        cameraYawSerial++;  // basis invalidated; held input rebases when they return
+        return;
+      }
+
+      unsigned long now_ms = GetActualTime_ms();
+      float dt = (now_ms - playerCamLastUpdate_ms) / 1000.0f;
+      playerCamLastUpdate_ms = now_ms;
+      dt = std::clamp(dt, 0.0f, 0.1f);  // a long stall must not explode the smoothing
+
+      Vector3 focus = target->GetPosition();
+      float distance = blunted::PlayerCameraDistance(cameraUserZoom);
+      float elevation = blunted::PlayerCameraElevation(cameraUserHeight);
+      cameraFOV = blunted::PlayerCameraFOV(cameraUserFOV);
+
+      // Body orientation (GetBodyDirectionVec) is the authoritative facing for
+      // the ball-carrier mode and for look-ahead. Movement never influences it.
+      Vector3 facing = target->GetBodyDirectionVec();
+      facing.coords[2] = 0;
+      float facingLen = facing.GetLength();
+      if (facingLen > 0.0001f)
+        facing *= 1.0f / facingLen;
+      else
+        facing = Vector3(0, -1, 0);  // degenerate: keep a valid (previous-yaw) basis
+      radian facingYaw = blunted::PlayerCameraYaw(facing);
+
+      // Ball-relative yaw for the ball-tracking mode. A degenerate geometry
+      // (ball nearly coincident with the player) retains the last valid yaw.
+      Ball* ball = GetBall();
+      Vector3 ballPos = ball ? ball->Predict(0) : focus;
+      radian ballYaw = facingYaw;
+      if (blunted::PlayerCameraBallYaw(focus, ballPos, ballYaw)) {
+        playerCamBallYaw = ballYaw;
+        playerCamHaveBallYaw = true;
+      }
+      radian effectiveBallYaw = playerCamHaveBallYaw ? playerCamBallYaw : facingYaw;
+
+      // Possession: is the CONTROLLED player the actual ball carrier (not just
+      // their team)? HasPossession() is the per-frame per-player flag refreshed
+      // from AI_HasPossession and stays engaged throughout ordinary carrying and
+      // dribbling. (GetBallRetainer() is NOT used here: it is only held while the
+      // ball is superglued to a body part during a retain-state animation and is
+      // cleared between dribble touches, which made `carrier` flicker false and
+      // silently drop the camera back into ball-tracking mid-carry.)
+      // CarrierLatch adds a short loss-grace that bridges momentary possession
+      // dips so a stable carry is never interrupted, while a genuine loss still
+      // returns the camera to ball-tracking.
+      bool possession = target->HasPossession();
+      bool wasCarrier = playerCamCarrierLatch.carrier;  // debounced state last frame
+      bool carrier = playerCamCarrierLatch.Update(possession, now_ms);
+
+      // A possession-mode change re-arms the carrier stabilizer so no stale
+      // countdown survives into the new mode.
+      if (carrier != wasCarrier) {
+        playerCamCarrierFacing.Reset(carrier ? facingYaw : effectiveBallYaw);
+      }
+
+      // Advance the ball-carrier stability countdown and pick this frame's
+      // camera-facing target by mode.
+      if (carrier) {
+        playerCamCarrierFacing.Update(facingYaw, now_ms);
+      }
+      radian targetYaw = carrier ? playerCamCarrierFacing.acceptedYaw : effectiveBallYaw;
+
+      // Pitch (angle from vertical) that aims the default straight-down view at
+      // the look-ahead target from a given camera pose. Yaw lives in the node,
+      // so this is the Vertical cam's decomposition minus the lateral term.
+      // Look-ahead is CONSTANT and always applies the configured Aim distance,
+      // moving or stationary. Its DIRECTION is ball-relative when the controlled
+      // player is NOT carrying the ball (so a high camera keeps the ball and the
+      // play framed even while the player retreats/faces away), and body-facing
+      // when they ARE carrying it (the ball is too close to give a useful
+      // direction). The slider only scales the distance, never the direction.
+      float lookAheadDist = blunted::PlayerCameraLookAhead(cameraUserAngleFactor);
+      Vector3 lookDir;
+      blunted::PlayerCameraLookAheadDirection(focus, ballPos, facing, carrier, lookDir);
+      Vector3 lookTarget = focus + lookDir * lookAheadDist;
+      auto pitchForPose = [&](const Vector3& camPos) {
+        Vector3 toTarget = lookTarget - camPos;
+        float groundDist = std::max(toTarget.coords[0] * toTarget.coords[0] +
+                                        toTarget.coords[1] * toTarget.coords[1],
+                                    1.0f);
+        groundDist = sqrt(groundDist);
+        float verticalDrop = std::max(camPos.coords[2] - lookTarget.coords[2], 1.0f);
+        return atan2(groundDist, verticalDrop);
+      };
+
+      // Behind-position for a given yaw, clamped to the pitch rim. Always built
+      // from the RENDERED yaw so position never leads the view.
+      auto behindPos = [&](radian yaw) {
+        Vector3 yawForward(-std::sin(yaw), std::cos(yaw), 0);
+        Vector3 p = focus - yawForward * distance + Vector3(0, 0, elevation);
+        p.coords[0] = std::clamp(p.coords[0], -pitchFullHalfW, pitchFullHalfW);
+        p.coords[1] = std::clamp(p.coords[1], -pitchFullHalfH, pitchFullHalfH);
+        return p;
+      };
+
+      if (!playerCamInitialized) {
+        // Very first activation: adopt the mode target directly, no blend.
+        playerCamCarrierFacing.Reset(targetYaw);
+        playerCamCarrierLatch.Reset();
+        playerCamCarrierLatch.Update(possession, now_ms);  // prime for this player
+        playerCamYaw = targetYaw;
+        playerCamPosition = behindPos(playerCamYaw);
+        playerCamPitch = pitchForPose(playerCamPosition);
+        playerCamInitialized = true;
+      } else if (playerCamPendingManualSwitch || playerCamPendingAutoSwitch) {
+        // Player switch: a different player is now controlled. Re-arm mode state
+        // for the NEW player (no stale countdown, no grace carried over from the
+        // previous player) and start a short responsive blend from the current
+        // pose. A switch must NOT be read as a normal direction change.
+        playerCamCarrierFacing.Reset(targetYaw);
+        playerCamCarrierLatch.Reset();
+        playerCamCarrierLatch.Update(possession, now_ms);  // re-prime for new player
+        if (playerCamPendingManualSwitch || !playerCamBlending) {
+          playerCamBlendFromPos = playerCamPosition;
+          playerCamBlendFromYaw = playerCamYaw;
+          playerCamBlendFromPitch = playerCamPitch;
+          playerCamBlendStart_ms = now_ms;
+          playerCamBlending = true;
+        }
+        playerCamPendingManualSwitch = false;
+        playerCamPendingAutoSwitch = false;
+      }
+
+      if (playerCamBlending) {
+        // Smoothstep position + shortest-arc yaw toward the (moving) target pose.
+        // Position endpoint tracks the RENDERED yaw so it stays coherent.
+        float b = (now_ms - playerCamBlendStart_ms) / 1000.0f / playerCamBlendDuration;
+        b = std::clamp(b, 0.0f, 1.0f);
+        float s = b * b * (3.0f - 2.0f * b);
+        if (b >= 1.0f)
+          playerCamBlending = false;
+        playerCamYaw = blunted::LerpAngle(playerCamBlendFromYaw, targetYaw, s);
+        playerCamPosition = playerCamBlendFromPos * (1.0f - s) + behindPos(playerCamYaw) * s;
+        playerCamPitch = blunted::LerpAngle(playerCamBlendFromPitch,
+                                            pitchForPose(playerCamPosition), s);
+      } else {
+        // Ordinary follow: ease the rendered yaw toward the mode target, then
+        // derive position from that rendered yaw so the camera orbits the player
+        // while rotating rather than jumping to a new behind-position.
+        playerCamYaw = blunted::ApproachYaw(playerCamYaw, targetYaw, dt,
+                                            kPlayerCamYawApproachSec);
+        float followBlend = 1.0f - exp(-dt / kPlayerCamFollowSmoothSec);
+        Vector3 pos = behindPos(playerCamYaw);
+        playerCamPosition = playerCamPosition * (1.0f - followBlend) + pos * followBlend;
+        playerCamPitch += (pitchForPose(playerCamPosition) - playerCamPitch) * followBlend;
+      }
+
+      cameraNodePosition = playerCamPosition;
+      cameraNodeOrientation.SetAngleAxis(playerCamYaw, Vector3(0, 0, 1));
+      cameraOrientation.SetAngleAxis(playerCamPitch, Vector3(1, 0, 0));
+      cameraNearCap = 0.3f;
       cameraFarCap = 280;
 
     } else if (camMethod == 1) {

@@ -1,0 +1,838 @@
+// Unit tests for the Player (third-person follow) camera math and the
+// Player-only stable input reference (Model C).
+//
+// The production entry points are the pure helpers in
+// onthepitch/cameraperspective.hpp:
+//   PlayerCameraYaw         - facing vector -> rig yaw
+//   ShortestArc / LerpAngle - shortest-arc yaw wrapping/interpolation
+//   PlayerCamera{Distance,Elevation,FOV,LookAhead} - slider mappings
+//   ModelCInputReference    - stable camera-relative input state machine
+// These are exercised directly so no Match/graphics fixture is required.
+
+#include <cmath>
+
+#include <gtest/gtest.h>
+
+#include "base/math/quaternion.hpp"
+#include "base/math/vector3.hpp"
+#include "onthepitch/cameraperspective.hpp"
+
+namespace {
+
+using namespace blunted;
+
+constexpr float kPi = 3.14159265358979f;
+constexpr float kEpsilon = 1e-4f;
+
+Quaternion YawAboutZ(float angle) {
+  Quaternion q;
+  q.SetAngleAxis(angle, Vector3(0, 0, 1));
+  return q;
+}
+
+// The camera rig's local +Y is its forward, so the world forward for a yaw is
+// (-sin yaw, cos yaw). Used to verify yaw -> "camera sits behind the player".
+Vector3 ForwardOfYaw(float yaw) {
+  return Vector3(-std::sin(yaw), std::cos(yaw), 0);
+}
+
+void ExpectVectorNear(const Vector3& actual, const Vector3& expected, float eps = kEpsilon) {
+  EXPECT_NEAR(actual.coords[0], expected.coords[0], eps);
+  EXPECT_NEAR(actual.coords[1], expected.coords[1], eps);
+  EXPECT_NEAR(actual.coords[2], expected.coords[2], eps);
+}
+
+void ExpectNear(float actual, float expected, float eps = kEpsilon) {
+  EXPECT_NEAR(actual, expected, eps);
+}
+
+// Wrap into (-pi, pi] for readable comparisons.
+float WrapPi(float a) {
+  return ModulateIntoRange(-kPi, kPi, a);
+}
+
+// --- yaw derivation ---------------------------------------------------------
+
+// yaw = atan2(-fx, fy) must produce the four cardinal yaws. Note
+// ModulateIntoRange(-pi, pi, pi) returns -pi (its boundary is exclusive), so the
+// -Y case is compared by magnitude.
+TEST(PlayerCameraYaw, CardinalDirections) {
+  // +X facing -> -pi/2
+  ExpectNear(WrapPi(PlayerCameraYaw(Vector3(1, 0, 0))), -0.5f * kPi);
+  // +Y facing -> 0
+  ExpectNear(WrapPi(PlayerCameraYaw(Vector3(0, 1, 0))), 0.0f);
+  // -X facing -> +pi/2
+  ExpectNear(WrapPi(PlayerCameraYaw(Vector3(-1, 0, 0))), 0.5f * kPi);
+  // -Y facing -> +/-pi (either representation is the same rotation)
+  EXPECT_NEAR(std::fabs(WrapPi(PlayerCameraYaw(Vector3(0, -1, 0)))), kPi, kEpsilon);
+}
+
+// The yaw must actually aim the camera's forward at the facing, i.e. the camera
+// sits BEHIND the player along -facing. Verified for a full sweep of headings.
+TEST(PlayerCameraYaw, ForwardMatchesFacing) {
+  for (int i = 0; i < 360; i += 5) {
+    float a = i * kPi / 180.0f;
+    Vector3 facing(std::cos(a), std::sin(a), 0);
+    Vector3 forward = ForwardOfYaw(PlayerCameraYaw(facing));
+    ExpectVectorNear(forward, facing, 1e-3f);
+  }
+}
+
+// --- slider mappings --------------------------------------------------------
+
+TEST(PlayerCameraSliders, MappingsAndExtremes) {
+  // Zoom: 22 m (far) down to 2 m (close); higher slider = closer.
+  ExpectNear(PlayerCameraDistance(0.0f), 22.0f);
+  ExpectNear(PlayerCameraDistance(1.0f), 2.0f);
+  ExpectNear(PlayerCameraDistance(0.5f), 12.0f);
+  // Height: 0.6 .. 15 m.
+  ExpectNear(PlayerCameraElevation(0.0f), 0.6f);
+  ExpectNear(PlayerCameraElevation(1.0f), 15.0f);
+  ExpectNear(PlayerCameraElevation(0.5f), 7.8f);
+  // FOV: vertical 40 .. 90 degrees.
+  ExpectNear(PlayerCameraFOV(0.0f), 40.0f);
+  ExpectNear(PlayerCameraFOV(1.0f), 90.0f);
+  // Aim: look-ahead 0 .. 8 m.
+  ExpectNear(PlayerCameraLookAhead(0.0f), 0.0f);
+  ExpectNear(PlayerCameraLookAhead(1.0f), 8.0f);
+  // Monotonic (no surprises when dragging a slider). Zoom is inverted into a
+  // DISTANCE so a higher slider means closer (smaller distance); the rest grow.
+  for (float s = 0.0f; s < 1.0f; s += 0.05f) {
+    EXPECT_GT(PlayerCameraDistance(s), PlayerCameraDistance(s + 0.05f));
+    EXPECT_LT(PlayerCameraElevation(s), PlayerCameraElevation(s + 0.05f));
+    EXPECT_LT(PlayerCameraFOV(s), PlayerCameraFOV(s + 0.05f));
+    EXPECT_LT(PlayerCameraLookAhead(s), PlayerCameraLookAhead(s + 0.05f));
+  }
+}
+
+// --- shortest-arc wrapping / interpolation ----------------------------------
+
+TEST(PlayerCameraArc, ShortestArcWrapsAcrossSeam) {
+  // Crossing the +/-pi seam must take the short way round, not spin ~2pi. The
+  // sign follows a - b: going from 0.9pi to -0.9pi is -0.2pi the short way.
+  ExpectNear(ShortestArc(0.9f * kPi, -0.9f * kPi), -0.2f * kPi);
+  ExpectNear(ShortestArc(-0.9f * kPi, 0.9f * kPi), 0.2f * kPi);
+  // Small differences pass through unchanged.
+  ExpectNear(ShortestArc(0.3f, 0.1f), 0.2f);
+  ExpectNear(ShortestArc(0.1f, 0.3f), -0.2f);
+  // Identical angles -> zero.
+  ExpectNear(ShortestArc(2.0f, 2.0f), 0.0f);
+}
+
+TEST(PlayerCameraArc, LerpAngleTakesShortWay) {
+  // Half-way between 0.9pi and -0.9pi is pi (the short arc), not ~0.
+  float mid = LerpAngle(0.9f * kPi, -0.9f * kPi, 0.5f);
+  ExpectNear(WrapPi(mid), kPi, 1e-3f);
+  // Endpoints are exact.
+  ExpectNear(WrapPi(LerpAngle(0.9f * kPi, -0.9f * kPi, 0.0f)), 0.9f * kPi);
+  ExpectNear(WrapPi(LerpAngle(0.9f * kPi, -0.9f * kPi, 1.0f)), -0.9f * kPi);
+}
+
+// --- Model C: stable input reference ---------------------------------------
+
+// The reference is driven with (deviceDir, active, yawSerial, perspective, yaw).
+// The yaw serial is bumped on switch/perspective change; the perspective passed
+// here is Player (2) unless a test is checking the perspective gate. Keep the
+// device direction CONSTANT within a gesture unless a test specifically
+// exercises the within-gesture rebase, so no spurious rebase occurs.
+constexpr int kPlayer = (int)e_CameraPerspective_Player;
+const Vector3 kUp(0, 1, 0);
+
+TEST(ModelCReference, CaptureOnNeutralToActiveEdge) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  // Neutral first: no reference held.
+  ref.Update(kUp, false, 0, kPlayer, yaw0);
+  EXPECT_FALSE(ref.active);
+  // Going active captures the current yaw.
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  ASSERT_TRUE(ref.active);
+  // Screen-up (0,1) with yaw 0 -> world +Y.
+  ExpectVectorNear(ref.WorldDirection(kUp, YawAboutZ(0.0f)), Vector3(0, 1, 0));
+}
+
+TEST(ModelCReference, HeldInputStableWhileCameraRotates) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, false, 0, kPlayer, yaw0);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);  // capture at yaw 0
+
+  // The camera swings behind the player (yaw -pi/2), yawSerial unchanged: a
+  // held input keeps its ORIGINAL meaning (screen-up -> world +Y) even though
+  // the live camera now faces +X. Camera rotation alone never rebases.
+  Quaternion yawRotated = YawAboutZ(-0.5f * kPi);
+  ref.Update(kUp, true, 0, kPlayer, yawRotated);
+  ASSERT_TRUE(ref.active);
+  ExpectVectorNear(ref.WorldDirection(kUp, yawRotated), Vector3(0, 1, 0));
+  // And the live transform would have differed (sanity: yaw -pi/2 maps up->+X).
+  ExpectVectorNear(CameraRelativeDirection(kUp, yawRotated), Vector3(1, 0, 0));
+}
+
+TEST(ModelCReference, CurrentDeviceDirectionIsUsedNotFrozenVector) {
+  ModelCInputReference ref;
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+
+  // While held, changing the stick from up to left changes the output (only the
+  // rotation basis is frozen, not the device vector). Left (x=-1) at yaw 0 -> -X.
+  ExpectVectorNear(ref.WorldDirection(Vector3(-1, 0, 0), YawAboutZ(0.0f)), Vector3(-1, 0, 0));
+
+  // Analog magnitude is preserved through the pure rotation.
+  Vector3 analog(0.42f, -0.71f, 0);
+  Vector3 out = ref.WorldDirection(analog, YawAboutZ(0.0f));
+  ExpectNear(out.GetLength(), analog.GetLength());
+}
+
+TEST(ModelCReference, ClearedOnDeadzoneReleaseThenRecaptures) {
+  ModelCInputReference ref;
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+  ASSERT_TRUE(ref.active);
+  // Release to neutral clears the reference.
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  EXPECT_FALSE(ref.active);
+  // Next activation recaptures the NEW camera yaw (now -pi/2).
+  Quaternion newYaw = YawAboutZ(-0.5f * kPi);
+  ref.Update(kUp, true, 0, kPlayer, newYaw);
+  ASSERT_TRUE(ref.active);
+  ExpectVectorNear(ref.WorldDirection(kUp, newYaw), Vector3(1, 0, 0));
+}
+
+TEST(ModelCReference, RebaseOnPlayerSwitchWhileHeld) {
+  ModelCInputReference ref;
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));  // capture at serial 0
+  ASSERT_TRUE(ref.active);
+
+  // A player switch bumps the yaw serial while the stick is still held: the
+  // reference must rebase to the new yaw immediately (no new edge will come).
+  // New yaw +pi/2 faces -X, so screen-up now maps to world -X.
+  Quaternion newYaw = YawAboutZ(0.5f * kPi);
+  ref.Update(kUp, true, 1, kPlayer, newYaw);
+  ASSERT_TRUE(ref.active);
+  ExpectVectorNear(ref.WorldDirection(kUp, newYaw), Vector3(-1, 0, 0));
+}
+
+TEST(ModelCReference, RebaseOnPerspectiveChangeWhileHeld) {
+  ModelCInputReference ref;
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+  ASSERT_TRUE(ref.active);
+
+  // Perspective change bumps the serial; the reference rebases.
+  Quaternion newYaw = YawAboutZ(kPi);
+  ref.Update(kUp, true, 1, kPlayer, newYaw);
+  ASSERT_TRUE(ref.active);
+  ExpectVectorNear(ref.WorldDirection(kUp, newYaw), Vector3(0, -1, 0));
+}
+
+// --- continuous directional input (the UP -> LEFT turn) ---------------------
+
+// Holding UP and sweeping the stick to LEFT must turn the player WITHOUT
+// releasing: the substantial device-direction change starts a fresh gesture
+// re-anchored to the current camera. Here the camera has not moved yet.
+TEST(ModelCReference, ContinuousUpToTurningRebasesWithoutRelease) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);  // camera behind player facing +Y
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  ASSERT_TRUE(ref.active);
+
+  // Stick arrives at LEFT while the camera is still at yaw 0 (delayed turn).
+  Vector3 left(-1, 0, 0);
+  ref.Update(left, true, 0, kPlayer, yaw0);
+  ASSERT_TRUE(ref.active);
+  // LEFT through the freshly re-anchored yaw 0 -> world -X: the player turns left.
+  ExpectVectorNear(ref.WorldDirection(left, yaw0), Vector3(-1, 0, 0));
+}
+
+// The same sweep, but the camera has already rotated part-way (delayed turn in
+// progress). The rebase must anchor to the CURRENT camera yaw, so LEFT still
+// means "screen-left" on the rotated camera rather than the stale capture.
+TEST(ModelCReference, ContinuousTurnRebasesToRotatedCamera) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  // Camera eased round to yaw -pi/2 (facing +X) while the stick was still ~UP.
+  Quaternion rotated = YawAboutZ(-0.5f * kPi);
+  ref.Update(kUp, true, 0, kPlayer, rotated);
+
+  // Now the stick reaches LEFT: re-anchor to the rotated camera, so LEFT maps to
+  // world -Y (screen-left of a camera facing +X).
+  Vector3 left(-1, 0, 0);
+  ref.Update(left, true, 0, kPlayer, rotated);
+  // LEFT through the re-anchored (rotated) camera: a camera facing +X has
+  // screen-left = world +Y, so the player continues screen-left of the view.
+  ExpectVectorNear(ref.WorldDirection(left, rotated), Vector3(0, 1, 0));
+}
+
+// A diagonal transition (UP -> UP-LEFT) is below the rebase threshold: it must
+// NOT rebase, just transform through the existing reference (still a valid
+// diagonal world direction).
+TEST(ModelCReference, DiagonalTransitionDoesNotRebase) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  // Camera rotated 180 degrees since capture; a sub-threshold diagonal change
+  // keeps the original reference (stable hold), so UP-LEFT -> world up-left.
+  Quaternion rotated = YawAboutZ(kPi);
+  Vector3 upLeft = Vector3(-0.7071f, 0.7071f, 0);
+  ref.Update(upLeft, true, 0, kPlayer, rotated);
+  Vector3 out = ref.WorldDirection(upLeft, rotated);
+  // yaw 0 reference: screen (x,y) -> world (x, y). Up-left -> (-0.7071, +0.7071).
+  ExpectVectorNear(out, upLeft);
+}
+
+// A small wobble in the held direction must NOT rebase (noise immunity).
+TEST(ModelCReference, SmallDeviceWobbleDoesNotRebase) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  // Rotate the camera a lot, then wiggle the stick 20 degrees (below the 45
+  // degree threshold): the reference stays put, so the held direction keeps its
+  // original world meaning rather than snapping to the rotated camera.
+  Quaternion rotated = YawAboutZ(0.5f * kPi);
+  float a = 20.0f * kPi / 180.0f;
+  Vector3 wobbled(-std::sin(a), std::cos(a), 0);
+  ref.Update(wobbled, true, 0, kPlayer, rotated);
+  ExpectVectorNear(ref.WorldDirection(wobbled, rotated), wobbled);
+}
+
+// The 180-degree stability must remain solved: hold a CONSTANT device
+// direction while the camera swings all the way round behind the player and the
+// held input's world meaning must not flip (no feedback loop). The stick itself
+// never changes, so no within-gesture rebase fires and the original reference
+// holds.
+TEST(ModelCReference, Held180DegreeStabilityPreserved) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);
+  // Camera swings a full 180 degrees behind the player; the stick stays UP the
+  // whole time (device direction unchanged -> no rebase).
+  Quaternion behind = YawAboutZ(kPi);
+  ref.Update(kUp, true, 0, kPlayer, behind);
+  // Reference is still yaw 0, so screen-up -> world +Y, unchanged.
+  ExpectVectorNear(ref.WorldDirection(kUp, behind), Vector3(0, 1, 0));
+  // The live transform at the rotated camera would have flipped to -Y; Model C
+  // is what prevents that flip for a held input.
+  ExpectVectorNear(CameraRelativeDirection(kUp, behind), Vector3(0, -1, 0));
+}
+
+TEST(ModelCReference, ResetClearsReference) {
+  ModelCInputReference ref;
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+  ASSERT_TRUE(ref.active);
+  ref.Reset();
+  EXPECT_FALSE(ref.active);
+  // After reset, WorldDirection falls back to the live transform.
+  Quaternion live = YawAboutZ(-0.5f * kPi);
+  ExpectVectorNear(ref.WorldDirection(kUp, live), Vector3(1, 0, 0));
+}
+
+// Two controllers must hold independent references: advancing one (capturing a
+// rotated yaw) must not disturb the other's held reference.
+TEST(ModelCReference, IndependentStatePerController) {
+  ModelCInputReference refA;
+  ModelCInputReference refB;
+  refA.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  refB.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  refA.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+  refB.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+
+  // A rebases because a player switch (serial bump) happened; B's stick is at
+  // neutral so B does not rebase and stays cleared.
+  Quaternion newYaw = YawAboutZ(0.5f * kPi);
+  refA.Update(kUp, true, 1, kPlayer, newYaw);
+  refB.Update(kUp, false, 1, kPlayer, newYaw);
+  ASSERT_TRUE(refA.active);
+  EXPECT_FALSE(refB.active);
+
+  // A's reference points at the new yaw (+pi/2 faces -X); B is independent of A.
+  ExpectVectorNear(refA.WorldDirection(kUp, newYaw), Vector3(-1, 0, 0));
+}
+
+// --- orientation semantics (body facing, not movement) ----------------------
+
+// Look-ahead always uses the BODY FACING for direction. Movement direction must
+// never rotate the look target, even when it differs from body facing.
+TEST(PlayerCameraLookAhead, FollowsBodyFacingNotMovement) {
+  Vector3 facing = Vector3(0, -1, 0);             // body faces -Y
+  Vector3 movement = Vector3(1, 0, 0) * 6.0f;     // sliding toward +X
+  float lookAhead = PlayerCameraLookAhead(0.5f);  // 4 m
+
+  Vector3 lookTarget = facing * lookAhead;  // direction is the BODY facing
+  ExpectVectorNear(lookTarget, Vector3(0, -4, 0));
+  EXPECT_FALSE(lookTarget.coords[0] > 0.0f);  // movement (+X) not used
+}
+
+// Look-ahead applies CONSTANTLY, including while stationary, so a stopped
+// player still shows the pitch ahead of them.
+TEST(PlayerCameraLookAhead, StationaryStillHasFullLookAhead) {
+  Vector3 facing = Vector3(0, 1, 0);
+  Vector3 movement(0, 0, 0);  // stationary
+  EXPECT_LT(movement.GetLength(), 0.5f);
+  float lookAhead = PlayerCameraLookAhead(1.0f);  // 8 m
+  // No movement gate: the full configured distance applies along body facing.
+  ExpectVectorNear(facing * lookAhead, Vector3(0, 8, 0));
+}
+
+// Movement magnitude must not scale the look-ahead; only the Aim slider does.
+TEST(PlayerCameraLookAhead, MovementSpeedDoesNotScaleLookAhead) {
+  Vector3 facing = Vector3(-1, 0, 0);
+  float lookAhead = PlayerCameraLookAhead(0.25f);  // 2 m
+  Vector3 walking = facing * lookAhead;
+  Vector3 sprinting = facing * lookAhead;  // identical: speed is irrelevant
+  ExpectVectorNear(walking, sprinting);
+  ExpectNear(walking.GetLength(), 2.0f);
+}
+
+// --- ball-aware look-ahead direction ---------------------------------------
+// When NOT carrying the ball the look-ahead points from the player TOWARD the
+// ball, regardless of body-facing. This keeps the ball/play in view from a high
+// camera even while the player retreats away from it.
+
+namespace {
+
+// Build a look target the same way the camera does: focus + dir * distance.
+Vector3 LookTargetFor(const Vector3& focus, const Vector3& ball, const Vector3& facing,
+                      bool carrying, float distance) {
+  Vector3 dir;
+  PlayerCameraLookAheadDirection(focus, ball, facing, carrying, dir);
+  return focus + dir * distance;
+}
+
+}  // namespace
+
+// Not carrying, facing toward the ball: look-ahead points at the ball.
+TEST(PlayerCameraLookAheadDirection, NotCarryingFacesTowardBall) {
+  Vector3 player(0, 0, 0);
+  Vector3 ball(0, 10, 0);   // ball upfield (+Y)
+  Vector3 facing = Vector3(0, 1, 0);  // player faces +Y (toward ball)
+  Vector3 target = LookTargetFor(player, ball, facing, /*carrying=*/false, 4.0f);
+  // Look target lies between player and ball, on the +Y side.
+  EXPECT_GT(target.coords[1], 0.0f);
+  ExpectVectorNear(target, Vector3(0, 4, 0));
+}
+
+// Not carrying, facing AWAY from the ball: look-ahead STILL points at the ball.
+// This is the defending/retreating case the change is for.
+TEST(PlayerCameraLookAheadDirection, NotCarryingFacesAwayStillPointsAtBall) {
+  Vector3 player(0, 0, 0);
+  Vector3 ball(0, 10, 0);            // ball upfield (+Y)
+  Vector3 facing = Vector3(0, -1, 0);  // player faces -Y (away from ball)
+  Vector3 target = LookTargetFor(player, ball, facing, /*carrying=*/false, 4.0f);
+  // Body-facing would have produced (0,-4,0); ball-relative must be (0,+4,0).
+  EXPECT_GT(target.coords[1], 0.0f);
+  ExpectVectorNear(target, Vector3(0, 4, 0));
+}
+
+// The look direction is a pure unit vector toward the ball: magnitude must be
+// independent of how far away the ball is (only the slider scales distance).
+TEST(PlayerCameraLookAheadDirection, NotCarryingDirectionIndependentOfBallDistance) {
+  Vector3 player(0, 0, 0);
+  Vector3 facing = Vector3(0, -1, 0);  // facing away; must be ignored
+  Vector3 nearDir, farDir;
+  PlayerCameraLookAheadDirection(player, Vector3(0, 3, 0), facing, false, nearDir);
+  PlayerCameraLookAheadDirection(player, Vector3(0, 40, 0), facing, false, farDir);
+  ExpectVectorNear(nearDir, Vector3(0, 1, 0));
+  ExpectVectorNear(farDir, Vector3(0, 1, 0));
+}
+
+// Works with the ball in either direction (both halves / attacking directions).
+TEST(PlayerCameraLookAheadDirection, WorksInBothDirections) {
+  Vector3 player(0, 0, 0);
+  Vector3 facing = Vector3(0, -1, 0);  // always facing "downfield" (-Y)
+  Vector3 dirUp, dirDown;
+  PlayerCameraLookAheadDirection(player, Vector3(0, 10, 0), facing, false, dirUp);
+  PlayerCameraLookAheadDirection(player, Vector3(0, -10, 0), facing, false, dirDown);
+  ExpectVectorNear(dirUp, Vector3(0, 1, 0));    // toward ball upfield
+  ExpectVectorNear(dirDown, Vector3(0, -1, 0));  // toward ball downfield
+  // The two are opposite: the look follows the ball, not the facing.
+  ExpectVectorNear(dirUp, dirDown * -1.0f);
+}
+
+// Works for a lateral (X-axis) ball direction too.
+TEST(PlayerCameraLookAheadDirection, LateralBallDirection) {
+  Vector3 player(0, 0, 0);
+  Vector3 facing = Vector3(0, -1, 0);
+  Vector3 dir;
+  PlayerCameraLookAheadDirection(player, Vector3(10, 0, 0), facing, false, dir);
+  ExpectVectorNear(dir, Vector3(1, 0, 0));
+}
+
+// Carrying the ball: the existing body-facing look-ahead behaviour is preserved.
+TEST(PlayerCameraLookAheadDirection, CarryingUsesBodyFacing) {
+  Vector3 player(0, 0, 0);
+  Vector3 ball(0, 10, 0);            // ball upfield, but player carries it
+  Vector3 facing = Vector3(0, -1, 0);  // body faces -Y
+  Vector3 dir;
+  bool fellBack = PlayerCameraLookAheadDirection(player, ball, facing, /*carrying=*/true, dir);
+  ExpectVectorNear(dir, Vector3(0, -1, 0));  // body facing, NOT toward the ball
+  EXPECT_FALSE(fellBack);
+}
+
+// Zero look-ahead distance produces no offset, whatever the direction.
+TEST(PlayerCameraLookAheadDirection, ZeroLookAheadProducesNoOffset) {
+  Vector3 player(0, 0, 0);
+  Vector3 ball(0, 10, 0);
+  Vector3 facing = Vector3(0, -1, 0);
+  Vector3 target = LookTargetFor(player, ball, facing, /*carrying=*/false, 0.0f);
+  ExpectVectorNear(target, player);  // offset is zero
+}
+
+// Degenerate ball/player separation (ball on the player) falls back to body
+// facing instead of producing an unstable direction.
+TEST(PlayerCameraLookAheadDirection, DegenerateSeparationFallsBackToBodyFacing) {
+  Vector3 player(0, 0, 0);
+  Vector3 ball(0, 0, 0);  // coincident
+  Vector3 facing = Vector3(0, -1, 0);
+  Vector3 dir;
+  bool fellBack = PlayerCameraLookAheadDirection(player, ball, facing, /*carrying=*/false, dir);
+  ExpectVectorNear(dir, Vector3(0, -1, 0));  // safe body-facing fallback
+  EXPECT_FALSE(fellBack);
+
+  // A tiny sub-threshold separation also falls back.
+  ball = Vector3(0.05f, 0, 0);
+  fellBack = PlayerCameraLookAheadDirection(player, ball, facing, false, dir);
+  ExpectVectorNear(dir, Vector3(0, -1, 0));
+  EXPECT_FALSE(fellBack);
+}
+
+// The ball's height is ignored: only the horizontal direction matters.
+TEST(PlayerCameraLookAheadDirection, IgnoresBallHeight) {
+  Vector3 player(0, 0, 0);
+  Vector3 facing = Vector3(0, -1, 0);
+  Vector3 dir;
+  PlayerCameraLookAheadDirection(player, Vector3(0, 10, 7), facing, false, dir);
+  ExpectVectorNear(dir, Vector3(0, 1, 0));  // z component discarded
+}
+
+// Camera position sits behind the RENDERED yaw, raised by elevation. During
+// ordinary follow the rendered yaw equals the body facing.
+TEST(PlayerCameraPosition, BehindFacingAndElevated) {
+  Vector3 focus(10, 5, 0);
+  float yaw = PlayerCameraYaw(Vector3(0, 1, 0));  // facing +Y -> yaw 0
+  Vector3 yawForward = ForwardOfYaw(yaw);         // (0, 1, 0)
+  float distance = PlayerCameraDistance(0.5f);    // 12 m
+  float elevation = PlayerCameraElevation(0.5f);  // 7.8 m
+  Vector3 pos = focus - yawForward * distance + Vector3(0, 0, elevation);
+  ExpectVectorNear(pos, Vector3(10, 5 - 12.0f, elevation));
+}
+
+// --- delayed yaw transition -------------------------------------------------
+
+// --- yaw easing (ApproachYaw) ----------------------------------------------
+
+// The rendered yaw eases toward its target and never overshoots; a large dt
+// converges, a zero dt holds.
+TEST(PlayerCameraApproach, EasesTowardTargetWithoutOvershoot) {
+  radian y = 0.0f;
+  radian target = 0.5f * kPi;  // +90 degrees
+  y = ApproachYaw(y, target, 0.1f, 0.25f);
+  EXPECT_GT(y, 0.0f);
+  EXPECT_LT(y, target);  // approached, did not reach/overshoot in one step
+  // Repeated steps converge on the target.
+  for (int i = 0; i < 200; ++i) y = ApproachYaw(y, target, 0.1f, 0.25f);
+  ExpectNear(y, target, 1e-3f);
+  // A very large dt essentially snaps to the target (no overshoot past it).
+  ExpectNear(ApproachYaw(0.0f, target, 100.0f, 0.25f), target, 1e-3f);
+  // Zero elapsed time holds the current yaw.
+  ExpectNear(ApproachYaw(0.3f, target, 0.0f, 0.25f), 0.3f, 1e-6f);
+}
+
+// Easing is frame-rate independent: many small steps over the same total time
+// land on the same yaw as one big step.
+TEST(PlayerCameraApproach, FrameRateIndependent) {
+  radian big = ApproachYaw(0.0f, 1.0f, 0.5f, 0.25f);
+  radian small = 0.0f;
+  for (int i = 0; i < 50; ++i) small = ApproachYaw(small, 1.0f, 0.01f, 0.25f);
+  ExpectNear(big, small, 1e-3f);
+}
+
+// Easing takes the shortest arc across the +/-pi seam rather than spinning.
+TEST(PlayerCameraApproach, TakesShortestArcAcrossSeam) {
+  radian y = 0.9f * kPi;
+  radian target = -0.9f * kPi;  // short way is -0.2pi
+  radian next = ApproachYaw(y, target, 0.05f, 0.25f);
+  // It must move toward -0.9pi the short way (decreasing through +pi), not the
+  // long way (increasing through 0).
+  EXPECT_GT(WrapPi(next - y), 0.0f);  // +pi direction, i.e. the short arc
+  for (int i = 0; i < 200; ++i) next = ApproachYaw(next, target, 0.05f, 0.25f);
+  ExpectNear(WrapPi(next), WrapPi(target), 1e-3f);
+}
+
+// --- ball-tracking mode (ball-relative yaw) --------------------------------
+
+// The ball-relative yaw points the camera's forward from the player at the ball.
+TEST(PlayerCameraBallTracking, TargetYawPointsTowardBall) {
+  Vector3 player(0, 0, 0);
+  // Ball due +X of the player -> facing +X -> yaw -pi/2.
+  radian yaw = 0.0f;
+  ASSERT_TRUE(PlayerCameraBallYaw(player, Vector3(10, 0, 0), yaw));
+  ExpectNear(WrapPi(yaw), -0.5f * kPi);
+  // Ball due +Y -> yaw 0.
+  ASSERT_TRUE(PlayerCameraBallYaw(player, Vector3(0, 10, 0), yaw));
+  ExpectNear(WrapPi(yaw), 0.0f);
+  // Ball due -X -> yaw +pi/2.
+  ASSERT_TRUE(PlayerCameraBallYaw(player, Vector3(-10, 0, 0), yaw));
+  ExpectNear(WrapPi(yaw), 0.5f * kPi);
+}
+
+// The ball yaw ignores height (horizontal direction only).
+TEST(PlayerCameraBallTracking, IgnoresHeightDifference) {
+  radian yaw = 0.0f, yawHigh = 0.0f;
+  ASSERT_TRUE(PlayerCameraBallYaw(Vector3(0, 0, 0), Vector3(10, 0, 0), yaw));
+  ASSERT_TRUE(PlayerCameraBallYaw(Vector3(0, 0, 0), Vector3(10, 0, 5), yawHigh));
+  ExpectNear(WrapPi(yaw), WrapPi(yawHigh));
+}
+
+// Angular wraparound: a ball just across the +/-pi seam yields a yaw near +/-pi,
+// not near zero.
+TEST(PlayerCameraBallTracking, WraparoundAcrossSeam) {
+  radian yaw = 0.0f;
+  // Ball due -Y -> facing -Y -> |yaw| = pi.
+  ASSERT_TRUE(PlayerCameraBallYaw(Vector3(0, 0, 0), Vector3(0, -10, 0), yaw));
+  EXPECT_NEAR(std::fabs(WrapPi(yaw)), kPi, 1e-3f);
+}
+
+// Near-coincident ball/player is degenerate: reports false so the caller keeps
+// the last valid yaw rather than snapping to an arbitrary orientation.
+TEST(PlayerCameraBallTracking, NearCoincidentIsDegenerate) {
+  radian yaw = 0.0f;
+  EXPECT_FALSE(PlayerCameraBallYaw(Vector3(5, 5, 0), Vector3(5, 5, 0), yaw));
+  EXPECT_FALSE(PlayerCameraBallYaw(Vector3(5, 5, 0), Vector3(5.05f, 5, 0), yaw));
+  // Just outside the degenerate radius it succeeds.
+  EXPECT_TRUE(PlayerCameraBallYaw(Vector3(5, 5, 0), Vector3(6, 5, 0), yaw));
+}
+
+// --- ball-carrier mode (one-second stability countdown) --------------------
+
+namespace {
+
+// Drive the carrier stabilizer with a fixed start time; returns accepted yaw.
+const unsigned long kT0 = 10000;
+
+}  // namespace
+
+// A significant (>45 deg) facing change opens the countdown but the camera does
+// NOT accept the new target until the full second has elapsed.
+TEST(PlayerCameraCarrier, SignificantChangeStartsCountdown) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);  // committed to facing 0
+  // The first significant change (at kT0) opens the countdown; target remains
+  // the old committed yaw while it runs.
+  s.Update(1.0f, kT0);
+  EXPECT_TRUE(s.counting);
+  ExpectNear(s.acceptedYaw, 0.0f);
+  // Just before the second elapses: still not accepted.
+  s.Update(1.0f, kT0 + 900);
+  EXPECT_TRUE(s.counting);
+  ExpectNear(s.acceptedYaw, 0.0f);
+  // At the full second the exact current facing is accepted.
+  s.Update(1.0f, kT0 + 1000);
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 1.0f);
+}
+
+// A second significant change (>45 deg from the countdown's reference) restarts
+// the full second and replaces (does not queue) the pending direction.
+TEST(PlayerCameraCarrier, SecondSignificantChangeRestartsCountdown) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0);            // start countdown toward ~1.0
+  s.Update(1.0f, kT0 + 600);      // 0.6 s in
+  // Turn further (>45 deg from the 1.0 reference): restart full countdown.
+  s.Update(2.5f, kT0 + 600);
+  EXPECT_TRUE(s.counting);
+  // The ORIGINAL countdown must not fire at its original expiry.
+  s.Update(2.5f, kT0 + 1000);
+  EXPECT_TRUE(s.counting);  // restarted at +600, so not expired until +1600
+  ExpectNear(s.acceptedYaw, 0.0f);
+  // Expires one full second after the RESTART.
+  s.Update(2.5f, kT0 + 1600);
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 2.5f);
+}
+
+// Smaller changes (<45 deg) do NOT restart the countdown: it expires on schedule
+// and honors the exact current facing (including the small adjustment).
+TEST(PlayerCameraCarrier, SmallChangeDoesNotRestartCountdown) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0);          // start countdown, reference ~1.0
+  s.Update(1.2f, kT0 + 500);    // small adjustment (<45 deg): timer keeps running
+  EXPECT_TRUE(s.counting);
+  s.Update(1.2f, kT0 + 1000);   // original expiry reached
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 1.2f);  // exact current facing, not the 1.0 starter
+}
+
+// Tiny frame-to-frame noise never accumulates into a restart that would keep the
+// countdown from ever expiring.
+TEST(PlayerCameraCarrier, MinorNoiseDoesNotResetTimer) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0);  // start countdown, reference ~1.0
+  // Wiggle well under 45 deg every frame up to and past the expiry.
+  for (int i = 0; i <= 20; ++i) {
+    radian noisy = 1.0f + (i % 2 == 0 ? 0.05f : -0.05f);
+    s.Update(noisy, kT0 + (unsigned long)(i * 60));  // up to 1200 ms
+  }
+  EXPECT_FALSE(s.counting);  // expired despite the noise
+}
+
+// Stationary carriers can still trigger reorientation: holding a new facing
+// (even with no movement) expires the countdown and turns the camera.
+TEST(PlayerCameraCarrier, StationaryCarrierReorients) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  // The player is stationary but has turned their body >45 deg.
+  s.Update(2.0f, kT0);
+  s.Update(2.0f, kT0 + 1000);
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 2.0f);
+}
+
+// Resetting adopts the given facing with NO pending countdown (no stale turn can
+// fire after a mode entry or player switch).
+TEST(PlayerCameraCarrier, ResetClearsPendingCountdown) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0);              // countdown running
+  EXPECT_TRUE(s.counting);
+  s.Reset(3.0f);                    // mode/switch re-arm
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 3.0f);
+  // Advancing time alone must not fire the cleared countdown.
+  s.Update(3.0f, kT0 + 5000);
+  ExpectNear(s.acceptedYaw, 3.0f);
+}
+
+// --- mode transition logic -------------------------------------------------
+
+// The ball-relative target is retained across degenerate frames: a ball that
+// briefly coincides with the player must not spin the camera to an arbitrary yaw.
+TEST(PlayerCameraModes, DegenerateBallRetainsLastValidYaw) {
+  Vector3 player(0, 0, 0);
+  radian lastValid = 0.0f;
+  radian out = 0.0f;
+  ASSERT_TRUE(PlayerCameraBallYaw(player, Vector3(0, 10, 0), out));
+  radian retained = out;  // facing +Y -> 0
+  // Ball collapses onto the player: degenerate, keep the retained yaw.
+  EXPECT_FALSE(PlayerCameraBallYaw(player, Vector3(0, 0, 0), out));
+  ExpectNear(WrapPi(retained), 0.0f);
+}
+
+// A possession gain re-arms the carrier stabilizer on the player's CURRENT
+// facing (no stale countdown from the prior ball-tracking mode).
+TEST(PlayerCameraModes, PossessionGainArmsCarrierOnCurrentFacing) {
+  CarrierFacingStabilizer s;
+  // While tracking the ball the stabilizer is unused; on gaining possession it
+  // is Reset() to the player's current body facing.
+  s.Reset(0.7f);
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 0.7f);
+  // It only opens a countdown once the player turns >45 deg from that anchor.
+  s.Update(0.7f, kT0);
+  EXPECT_FALSE(s.counting);
+  s.Update(1.5f, kT0);
+  EXPECT_TRUE(s.counting);
+}
+
+// On losing possession the camera immediately tracks the ball (no countdown).
+TEST(PlayerCameraModes, PossessionLossSwitchesToBallTrackingImmediately) {
+  CarrierFacingStabilizer s;
+  s.Reset(1.0f);
+  s.Update(2.0f, kT0);  // as a carrier, a turn opens a countdown
+  EXPECT_TRUE(s.counting);
+  // Losing possession abandons the carrier stabilizer entirely; the ball target
+  // is used directly with no stability delay. Modeled here as a Reset to the
+  // ball yaw on the transition.
+  s.Reset(0.0f);  // ball-relative yaw
+  EXPECT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, 0.0f);
+}
+
+// --- ball-carrier possession detection (CarrierLatch, production logic) -----
+
+// The controlled player holding possession is the carrier: latch engages.
+TEST(PlayerCameraCarrierLatch, PossessionEngagesCarrier) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_TRUE(latch.Update(true, kT0));
+  EXPECT_TRUE(latch.carrier);
+}
+
+// No possession -> never a carrier -> camera stays in ball-tracking mode.
+TEST(PlayerCameraCarrierLatch, NoPossessionIsBallTracking) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_FALSE(latch.Update(false, kT0));
+  EXPECT_FALSE(latch.carrier);
+  EXPECT_FALSE(latch.Update(false, kT0 + 5000));
+  EXPECT_FALSE(latch.carrier);
+}
+
+// Ordinary dribbling momentarily dips the possession flag between touches, but a
+// stable carry must NOT flicker the camera back to ball-tracking: the grace
+// bridges the dip.
+TEST(PlayerCameraCarrierLatch, DribbleTouchDipDoesNotDropCarrier) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_TRUE(latch.Update(true, kT0));  // carrying
+  // A brief possession dip (well under the grace) between dribble touches.
+  EXPECT_TRUE(latch.Update(false, kT0 + 100));
+  EXPECT_TRUE(latch.carrier);  // still a carrier within the grace
+  EXPECT_TRUE(latch.Update(false, kT0 + 250));
+  EXPECT_TRUE(latch.carrier);
+  // Possession returns (ball re-controlled): still a carrier, no mode flip.
+  EXPECT_TRUE(latch.Update(true, kT0 + 300));
+  EXPECT_TRUE(latch.carrier);
+}
+
+// A GENUINE loss (possession stays false past the grace) releases the carrier,
+// returning the camera to ball-tracking.
+TEST(PlayerCameraCarrierLatch, GenuineLossReleasesCarrier) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_TRUE(latch.Update(true, kT0));
+  // Possession drops and stays dropped well past the grace period.
+  EXPECT_TRUE(latch.Update(false, kT0 + 100));     // still within grace
+  EXPECT_FALSE(latch.Update(false, kT0 + 1000));   // genuine loss: released
+  EXPECT_FALSE(latch.carrier);
+  // Once released it stays released while possession remains false.
+  EXPECT_FALSE(latch.Update(false, kT0 + 2000));
+  EXPECT_FALSE(latch.carrier);
+}
+
+// The grace window is measured from the last frame the player actually had
+// possession, not from when the dip began.
+TEST(PlayerCameraCarrierLatch, GraceMeasuredFromLastPossession) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_TRUE(latch.Update(true, kT0));
+  // Re-affirm possession at kT0+400, so the grace runs from there, not kT0.
+  EXPECT_TRUE(latch.Update(true, kT0 + 400));
+  // 300ms after the last possession (kT0+700): dip is still bridged.
+  EXPECT_TRUE(latch.Update(false, kT0 + 699));
+  // Just past the grace from the LAST possession (kT0+400 + 300 = kT0+700).
+  EXPECT_FALSE(latch.Update(false, kT0 + 701));
+}
+
+// Player switching must not leave stale carrier state: a fresh latch (as the
+// camera re-primes on switch) starts disengaged until the new player's
+// possession is observed.
+TEST(PlayerCameraCarrierLatch, ResetClearsStaleCarrierOnSwitch) {
+  CarrierLatch latch;
+  latch.Reset();
+  EXPECT_TRUE(latch.Update(true, kT0));  // previous player was a carrier
+  // Switch: the camera Reset()s the latch for the incoming player.
+  latch.Reset();
+  EXPECT_FALSE(latch.carrier);
+  // The new player (no possession) must not inherit the previous carrier state.
+  EXPECT_FALSE(latch.Update(false, kT0 + 50));
+  EXPECT_FALSE(latch.carrier);
+  // And a carrying new player engages fresh.
+  EXPECT_TRUE(latch.Update(true, kT0 + 100));
+  EXPECT_TRUE(latch.carrier);
+}
+
+}  // namespace

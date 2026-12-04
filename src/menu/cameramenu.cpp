@@ -108,9 +108,19 @@ void CameraPage::ApplyPreset(float zoom, float height, float fov, float angleFac
 
 void CameraPage::CyclePerspective() {
   Match* match = GetGameTask()->GetMatch();
-  e_CameraPerspective next = (match->GetCameraPerspective() == e_CameraPerspective_Broadcast)
-                                 ? e_CameraPerspective_Vertical
-                                 : e_CameraPerspective_Broadcast;
+  // Broadcast -> Vertical -> Player -> Broadcast
+  e_CameraPerspective next;
+  switch (match->GetCameraPerspective()) {
+    case e_CameraPerspective_Broadcast:
+      next = e_CameraPerspective_Vertical;
+      break;
+    case e_CameraPerspective_Vertical:
+      next = e_CameraPerspective_Player;
+      break;
+    default:
+      next = e_CameraPerspective_Broadcast;
+      break;
+  }
   match->SetCameraPerspective(next);
   // Persist alongside the slider settings; saved to file on page close.
   GetConfiguration()->SetInt("camera_perspective", (int)next);
@@ -121,19 +131,27 @@ void CameraPage::UpdatePerspectiveUI() {
   e_CameraPerspective perspective = GetGameTask()->GetMatch()->GetCameraPerspective();
   bool isBroadcast = (perspective == e_CameraPerspective_Broadcast);
 
-  buttonPerspective->SetCaption(std::string(TR("camera_perspective")) + ": " +
-                                TR(isBroadcast ? "camera_perspective_broadcast"
-                                               : "camera_perspective_vertical"));
+  const char* perspectiveKey = "camera_perspective_broadcast";
+  if (perspective == e_CameraPerspective_Vertical)
+    perspectiveKey = "camera_perspective_vertical";
+  else if (perspective == e_CameraPerspective_Player)
+    perspectiveKey = "camera_perspective_player";
+  buttonPerspective->SetCaption(std::string(TR("camera_perspective")) + ": " + TR(perspectiveKey));
 
-  // In Broadcast the fourth slider is the classic lateral "Angle" pan; in
-  // Vertical that semantics does not translate, so it is repurposed as the
-  // adaptive aiming strength (same stored setting, mode-specific label and
-  // meaning): it scales both the position-dependent longitudinal tracking and
-  // the lateral aim toward the ball.
-  sliderAngleFactor->SetCaption(TR(isBroadcast ? "camera_angle" : "camera_aim"));
+  // Mode-specific meaning for the fourth slider (same stored setting). In
+  // Broadcast it is the classic lateral "Angle" pan; in Vertical it is the
+  // adaptive "Aim" strength; in Player it is the look-ahead distance ahead of
+  // the controlled player.
+  const char* fourthKey = "camera_angle";
+  if (perspective == e_CameraPerspective_Vertical)
+    fourthKey = "camera_aim";
+  else if (perspective == e_CameraPerspective_Player)
+    fourthKey = "camera_lookahead";
+  sliderAngleFactor->SetCaption(TR(fourthKey));
 
   // The three presets are tuned for the Broadcast view only; gray them out (and
-  // make them non-clickable) in Vertical mode. The Back button stays enabled.
+  // make them non-clickable) in Vertical and Player mode. The Back button stays
+  // enabled.
   buttonPresetStandard->SetActive(isBroadcast);
   buttonPresetWidescreen->SetActive(isBroadcast);
   buttonPresetUltrawide->SetActive(isBroadcast);

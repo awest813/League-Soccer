@@ -17,6 +17,7 @@ using namespace blunted;
 namespace {
 
 using blunted::e_CameraPerspective_Broadcast;
+using blunted::e_CameraPerspective_Player;
 using blunted::e_CameraPerspective_Vertical;
 using blunted::Properties;
 using blunted::SanitizeCameraPerspective;
@@ -65,6 +66,25 @@ TEST(CameraPerspectiveConfig, MalformedValuesFallBackSafely) {
             e_CameraPerspective_Broadcast);
 }
 
+// A selected Player mode persists as 2 and reads back as Player.
+TEST(CameraPerspectiveConfig, PlayerRoundTrips) {
+  Properties config;
+  config.SetInt("camera_perspective", (int)e_CameraPerspective_Player);
+  ASSERT_TRUE(config.Exists("camera_perspective"));
+  EXPECT_EQ(config.GetInt("camera_perspective", _default_CameraPerspective),
+            (int)e_CameraPerspective_Player);
+  EXPECT_EQ(SanitizeCameraPerspective(config.GetInt("camera_perspective",
+                                                    _default_CameraPerspective)),
+            e_CameraPerspective_Player);
+}
+
+// Values beyond the highest defined mode must not select an undefined mode.
+TEST(CameraPerspectiveConfig, BeyondPlayerFallsBackSafely) {
+  EXPECT_EQ(SanitizeCameraPerspective(3), e_CameraPerspective_Broadcast);
+  EXPECT_EQ(SanitizeCameraPerspective((int)e_CameraPerspective_Player + 1),
+            e_CameraPerspective_Broadcast);
+}
+
 // Switching modes back and forth round-trips and never corrupts the four saved
 // slider values (perspective is stored independently of camera_zoom/height/fov/
 // anglefactor).
@@ -76,11 +96,15 @@ TEST(CameraPerspectiveConfig, ModeSwitchingDoesNotCorruptSliderSettings) {
   config.Set("camera_fov", kFov);
   config.Set("camera_anglefactor", kAngle);
 
-  // Switch to Vertical, then back to Broadcast.
+  // Cycle through all three modes and back to Broadcast.
   config.SetInt("camera_perspective", (int)e_CameraPerspective_Vertical);
   EXPECT_EQ(SanitizeCameraPerspective(config.GetInt("camera_perspective",
                                                     _default_CameraPerspective)),
             e_CameraPerspective_Vertical);
+  config.SetInt("camera_perspective", (int)e_CameraPerspective_Player);
+  EXPECT_EQ(SanitizeCameraPerspective(config.GetInt("camera_perspective",
+                                                    _default_CameraPerspective)),
+            e_CameraPerspective_Player);
   config.SetInt("camera_perspective", (int)e_CameraPerspective_Broadcast);
   EXPECT_EQ(SanitizeCameraPerspective(config.GetInt("camera_perspective",
                                                     _default_CameraPerspective)),

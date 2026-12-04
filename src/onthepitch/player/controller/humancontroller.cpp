@@ -574,7 +574,7 @@ Vector3 HumanController::GetDirection() {
   Vector3 direction = CastPlayer()->GetDirectionVec();
   // Camera-relativize only the live device input; the idle fallback stays the
   // player's world-space facing so an idle stick never gets rotated.
-  Vector3 input = match->CameraRelativeDirection(hid->GetDirection());
+  Vector3 input = _StableCameraRelativeDirection();
   return input.GetNormalized(direction);
 }
 
@@ -606,11 +606,46 @@ void HumanController::Reset() {
   steadyDirection = Vector3(0, -1, 0);
   previousDirection = Vector3(0, -1, 0);
 
+  // Drop any held Player-camera input reference; the next directional input
+  // recaptures the camera yaw fresh.
+  playerCamInputRef.Reset();
+
   fadingTeamPossessionAmount = 1.0;
 }
 
+Vector3 HumanController::_StableCameraRelativeDirection() {
+  Vector3 deviceDir = hid->GetDirection();
+
+  // Model C is strictly Player-perspective. Broadcast and Vertical keep the
+  // live camera-relative transform and never touch the reference state.
+  if (match->GetCameraPerspective() != e_CameraPerspective_Player) {
+    if (lastCamPerspective == (int)e_CameraPerspective_Player)
+      playerCamInputRef.Reset();  // leaving Player mode discards the reference
+    lastCamPerspective = (int)match->GetCameraPerspective();
+    return match->CameraRelativeDirection(deviceDir);
+  }
+  lastCamPerspective = (int)e_CameraPerspective_Player;
+
+  // Device direction is "active" once it leaves the radial deadzone (keys
+  // produce a normalized vector, so they are active whenever any key is down).
+  bool deviceActive = deviceDir.GetLength() >= analogStickDeadzone;
+
+  // Advance the reference state machine. It captures the live camera yaw on the
+  // neutral->active edge and rebases in place whenever the camera basis was
+  // externally invalidated (player switch / perspective change) OR the held
+  // device direction itself turns substantially (a swept stick starts a new
+  // gesture), because neither produces another neutral->active edge.
+  // Transforming the CURRENT device direction through the captured yaw preserves
+  // analog magnitude, diagonals and direction changes; only the rotation basis
+  // is frozen between rebases.
+  playerCamInputRef.Update(deviceDir, deviceActive, match->GetCameraYawSerial(),
+                           (int)e_CameraPerspective_Player,
+                           match->GetCameraNodeOrientation());
+  return playerCamInputRef.WorldDirection(deviceDir, match->GetCameraNodeOrientation());
+}
+
 void HumanController::_GetHidInput(Vector3& rawInputDirection, float& rawInputVelocityFloat) {
-  rawInputDirection = match->CameraRelativeDirection(hid->GetDirection());
+  rawInputDirection = _StableCameraRelativeDirection();
   float stickLen = rawInputDirection.GetLength();
 
   if (stickLen < analogStickDeadzone) {

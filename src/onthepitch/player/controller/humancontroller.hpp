@@ -4,6 +4,7 @@
 #include "../../../hid/ihidevice.hpp"
 #include "../../playercontrolsettings.hpp"
 #include "../../sprinttap.hpp"
+#include "../../cameraperspective.hpp"
 #include "playercontroller.hpp"
 
 class Player;
@@ -57,6 +58,21 @@ protected:
   Vector3 previousDirection;
   Vector3 steadyDirection;
   int lastSteadyDirectionSnapshotTime_ms;
+
+  // Player-perspective stable input reference (Model C). Captures the camera
+  // yaw when directional input goes active and keeps transforming the current
+  // device direction through it until the input returns to the deadzone, so the
+  // camera swinging behind a turning player does not change a held input's
+  // meaning. Strictly gated to e_CameraPerspective_Player; Broadcast and
+  // Vertical keep the live camera-relative transform. One instance per
+  // controller, so two human controllers hold independent references while both
+  // read the same on-screen camera yaw.
+  blunted::ModelCInputReference playerCamInputRef;
+  int lastCamPerspective = -1;
+
+  // Device direction mapped through the Player stable reference when active,
+  // otherwise the ordinary live camera-relative transform.
+  Vector3 _StableCameraRelativeDirection();
 };
 
 #endif

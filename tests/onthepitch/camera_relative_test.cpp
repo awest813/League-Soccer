@@ -167,15 +167,18 @@ TEST(CameraRelativeDirection, CameraForwardRoundTrips) {
 }
 
 // The stored-mode sanitizer: only a recognized Vertical value selects Vertical;
-// everything else (including garbage) safely falls back to Broadcast.
+// everything else (including garbage) safely falls back to Broadcast. The three
+// defined modes are Broadcast (0), Vertical (1) and Player (2).
 TEST(CameraPerspective, SanitizeFallsBackToBroadcast) {
   using blunted::e_CameraPerspective_Broadcast;
+  using blunted::e_CameraPerspective_Player;
   using blunted::e_CameraPerspective_Vertical;
   using blunted::SanitizeCameraPerspective;
 
   EXPECT_EQ(SanitizeCameraPerspective(0), e_CameraPerspective_Broadcast);
   EXPECT_EQ(SanitizeCameraPerspective(1), e_CameraPerspective_Vertical);
-  EXPECT_EQ(SanitizeCameraPerspective(2), e_CameraPerspective_Broadcast);
+  EXPECT_EQ(SanitizeCameraPerspective(2), e_CameraPerspective_Player);
+  EXPECT_EQ(SanitizeCameraPerspective(3), e_CameraPerspective_Broadcast);
   EXPECT_EQ(SanitizeCameraPerspective(-1), e_CameraPerspective_Broadcast);
   EXPECT_EQ(SanitizeCameraPerspective(99), e_CameraPerspective_Broadcast);
 }
