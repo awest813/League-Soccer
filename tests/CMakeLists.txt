@@ -85,6 +85,7 @@ gtest_discover_tests(gameplayfootball_integration_tests
 add_executable(gameplayfootball_league_integration_tests
   integration/league_bootstrap_test.cpp
   base/camera_config_test.cpp
+  menu/minimap_settings_test.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguecode.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguesetup.cpp
   ${PROJECT_SOURCE_DIR}/src/utils/database.cpp

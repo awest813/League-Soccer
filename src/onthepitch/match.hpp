@@ -223,6 +223,9 @@ public:
   // Applies the current above-player indicator font size to every player's name
   // caption (used by the camera settings page on change).
   void RefreshPlayerIndicatorScale();
+  // Re-applies the persisted minimap position/size/orientation to the minimap
+  // (used by the camera settings page on change, mid-match).
+  void RefreshMinimapSettings();
 
   e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
   void SetCameraPerspective(e_CameraPerspective perspective) {

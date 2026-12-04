@@ -1,6 +1,7 @@
 #ifndef _HPP_MENU_INGAME_CAMERA
 #define _HPP_MENU_INGAME_CAMERA
 
+#include "menu/ingame/minimapsettings.hpp"
 #include "onthepitch/camerapresets.hpp"
 #include "utils/gui2/page.hpp"
 #include "utils/gui2/widgets/button.hpp"
@@ -54,6 +55,9 @@ protected:
   void SyncUI();
   void OnHudIndicatorFontChange();
   void OnPlayerIndicatorFontChange();
+  void OnMinimapPositionChange();
+  void OnMinimapSizeChange();
+  void OnMinimapOrientationChange();
   void UpdateHudIndicatorFontValueText();
   void UpdatePlayerIndicatorFontValueText();
 
@@ -81,6 +85,9 @@ protected:
 
   Gui2Pulldown* presetSelector;
   Gui2Pulldown* cameraSelector;
+  Gui2Pulldown* minimapPositionSelector;
+  Gui2Pulldown* minimapSizeSelector;
+  Gui2Pulldown* minimapOrientationSelector;
 
   Gui2Slider* sliderZoom;
   Gui2Slider* sliderHeight;

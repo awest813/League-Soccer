@@ -10,6 +10,7 @@
 #include "managers/resourcemanagerpool.hpp"
 #include "matchclock.hpp"
 #include "matchduration.hpp"
+#include "menu/ingame/minimapsettings.hpp"
 #include "menu/pagefactory.hpp"
 #include "menu/startmatch/loadingmatch.hpp"
 #include "player/playerofficial.hpp"
@@ -20,6 +21,29 @@
 #include "utils/directoryparser.hpp"
 #include "utils/localization.hpp"
 #include "utils/splitgeometry.hpp"
+
+namespace {
+
+// Resolves the persisted minimap presentation settings, falling back to the
+// historical defaults (bottom, 100%, horizontal) when the keys are absent or
+// hold out-of-range values.
+e_MinimapPosition ResolveMinimapPosition() {
+  if (!GetConfiguration()->Exists(kMinimapPositionKey))
+    return e_Default_MinimapPosition;
+  return SanitizeMinimapPosition(GetConfiguration()->Get(kMinimapPositionKey));
+}
+
+int ResolveMinimapSizePercent() {
+  return SanitizeMinimapSize(GetConfiguration()->GetInt(kMinimapSizeKey, _default_MinimapSize));
+}
+
+e_MinimapOrientation ResolveMinimapOrientation() {
+  if (!GetConfiguration()->Exists(kMinimapOrientationKey))
+    return e_Default_MinimapOrientation;
+  return SanitizeMinimapOrientation(GetConfiguration()->Get(kMinimapOrientationKey));
+}
+
+}  // namespace
 
 const unsigned int replaySize_ms = 10000;
 const unsigned int camPosSize = 150;           // 180; //130
@@ -349,9 +373,11 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
   Gui2Root* root = menuTask->GetWindowManager()->GetRoot();
 
   radar = std::make_unique<Gui2Radar>(
-      menuTask->GetWindowManager(), "game_radar", 38, 78, 24, 18, this,
+      menuTask->GetWindowManager(), "game_radar", 0, 0, 1, 1, this,
       matchData->GetTeamData(0)->GetColor1(), matchData->GetTeamData(0)->GetColor2(),
       matchData->GetTeamData(1)->GetColor1(), matchData->GetTeamData(1)->GetColor2());
+  radar->ApplySettings(ResolveMinimapPosition(), ResolveMinimapSizePercent(),
+                       ResolveMinimapOrientation());
   root->AddView(radar.get());
   radar->Show();
 
@@ -970,6 +996,12 @@ void Match::SetCameraParams(float zoom, float height, float fov, float angleFact
 void Match::RefreshPlayerHUDIndicatorScale() {
   if (playerHUD)
     playerHUD->ReloadIndicatorScale();
+}
+
+void Match::RefreshMinimapSettings() {
+  if (radar)
+    radar->ApplySettings(ResolveMinimapPosition(), ResolveMinimapSizePercent(),
+                         ResolveMinimapOrientation());
 }
 
 void Match::RefreshPlayerIndicatorScale() {

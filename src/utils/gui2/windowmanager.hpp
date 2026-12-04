@@ -33,6 +33,12 @@ public:
   int GetHeightPixels(float percentage);
   float GetWidthPercent(int pixels);
   float GetHeightPercent(int pixels);
+  // The effective (letterbox-corrected) canvas size in pixels. Because margin is 0
+  // these equal the real window size, and they are the exact dimensions that
+  // GetCoordinates scales percent coordinates against, so geometry computed from
+  // them round-trips through SetPosition/SetSize without drift.
+  int GetWindowWidthPixels() const { return int(effectiveW); }
+  int GetWindowHeightPixels() const { return int(effectiveH); }
   float GetWidthPercentForHeight(float height_percent, float contentAspectRatio) const {
     assert(contentAspectRatio > 0.0f);
     return height_percent * contentAspectRatio / aspectRatio;

@@ -49,9 +49,10 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // The frame must be constructed (and its background image registered with the
   // scene) BEFORE the sliders, so the opaque Dark1 backdrop is drawn behind them
   // rather than on top of them. See the draw-order note on CameraFrame.
-  // Use the same blue-panel dimensions as the main in-game pause menu (Esc),
-  // Gui2Frame(10, 8, 80, 84), so the growing control set fits inside the panel.
-  CameraFrame* frame = new CameraFrame(windowManager, "camframe", 10, 8, 80, 84);
+  // Use a blue-panel sized like the main in-game pause menu (Esc), grown taller
+  // to fit the minimap controls below the camera and indicator-font rows, so the
+  // whole control set fits inside the panel.
+  CameraFrame* frame = new CameraFrame(windowManager, "camframe", 10, 5, 80, 90);
   this->AddView(frame);
   frame->Show();
 
@@ -89,12 +90,38 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
                                           uppercaseLabel("camera_hud_player_indicator_font_size"));
   sliderHudIndicatorFont->SetQuantization(3);
 
+  // Three minimap presentation settings, independent of the camera preset and
+  // perspective. Defaults (Bottom / 100% / Horizontal) reproduce the historical
+  // minimap.
+  minimapPositionSelector =
+      new Gui2Pulldown(windowManager, "cam_minimappositionselector", 0, 0, 56, 3);
+  minimapPositionSelector->AddEntry(TR("minimap_position_bottom"), "minimap_position_bottom");
+  minimapPositionSelector->AddEntry(TR("minimap_position_top"), "minimap_position_top");
+  minimapPositionSelector->AddEntry(TR("minimap_position_left"), "minimap_position_left");
+  minimapPositionSelector->AddEntry(TR("minimap_position_right"), "minimap_position_right");
+  minimapPositionSelector->sig_OnChange.connect([this](...) { OnMinimapPositionChange(); });
+
+  minimapSizeSelector = new Gui2Pulldown(windowManager, "cam_minimapsizeselector", 0, 0, 56, 3);
+  for (int i = 0; i < kMinimapSizeCount; i++) {
+    const std::string name = int_to_str(MinimapSizes()[i]);
+    minimapSizeSelector->AddEntry(name + "%", name);
+  }
+  minimapSizeSelector->sig_OnChange.connect([this](...) { OnMinimapSizeChange(); });
+
+  minimapOrientationSelector =
+      new Gui2Pulldown(windowManager, "cam_minimaporientationselector", 0, 0, 56, 3);
+  minimapOrientationSelector->AddEntry(TR("minimap_orientation_horizontal"),
+                                       "minimap_orientation_horizontal");
+  minimapOrientationSelector->AddEntry(TR("minimap_orientation_vertical"),
+                                       "minimap_orientation_vertical");
+  minimapOrientationSelector->sig_OnChange.connect([this](...) { OnMinimapOrientationChange(); });
+
   Gui2Caption* title =
       new Gui2Caption(windowManager, "caption_camera", 2, 2, 56, 3, TR("camera_title"));
   frame->AddView(title);
   title->Show();
 
-  Gui2Grid* grid = new Gui2Grid(windowManager, "camgrid", 2, 6, 56, 46);
+  Gui2Grid* grid = new Gui2Grid(windowManager, "camgrid", 2, 6, 56, 62);
 
   BuildPresetSelector();
   BuildCameraSelector();
@@ -121,6 +148,14 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   Gui2Caption* cameraLabel =
       new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, 56, kCameraHeadingHeight,
                       uppercaseLabel("camera_perspective"));
+  Gui2Caption* minimapPositionLabel =
+      new Gui2Caption(windowManager, "caption_minimap_position", 0, 0, 56, kCameraHeadingHeight,
+                      uppercaseLabel("minimap_position"));
+  Gui2Caption* minimapSizeLabel = new Gui2Caption(windowManager, "caption_minimap_size", 0, 0, 56,
+                                                  kCameraHeadingHeight, uppercaseLabel("minimap_size"));
+  Gui2Caption* minimapOrientationLabel =
+      new Gui2Caption(windowManager, "caption_minimap_orientation", 0, 0, 56, kCameraHeadingHeight,
+                      uppercaseLabel("minimap_orientation"));
   grid->AddView(presetLabel, 0, 0);
   grid->AddView(presetSelector, 1, 0);
   grid->AddView(cameraLabel, 2, 0);
@@ -131,11 +166,17 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   grid->AddView(sliderAngleFactor, 7, 0);
   grid->AddView(sliderPlayerIndicatorFont, 8, 0);
   grid->AddView(sliderHudIndicatorFont, 9, 0);
+  grid->AddView(minimapPositionLabel, 10, 0);
+  grid->AddView(minimapPositionSelector, 11, 0);
+  grid->AddView(minimapSizeLabel, 12, 0);
+  grid->AddView(minimapSizeSelector, 13, 0);
+  grid->AddView(minimapOrientationLabel, 14, 0);
+  grid->AddView(minimapOrientationSelector, 15, 0);
 
   Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 20, 3,
-                                          Localization::GetInstance().Translate("action_back"));
+                                         Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
-  grid->AddView(backButton, 10, 0);
+  grid->AddView(backButton, 16, 0);
 
   frame->AddView(grid);
   grid->UpdateLayout(0.5);
@@ -171,6 +212,21 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     const int hudPosition = CameraHudIndicatorPositionFromPercent(ReadHudIndicatorFontPercent());
     sliderHudIndicatorFont->SetValue((float)hudPosition / 2.0f);
     UpdateHudIndicatorFontValueText();
+  }
+
+  // Load the three minimap presentation settings (defaults reproduce the
+  // historical minimap). Independent of the camera preset/perspective below.
+  {
+    minimapPositionSelector->SetSelectedByName(std::string("minimap_position_") +
+                                               MinimapPositionName(SanitizeMinimapPosition(
+                                                   GetConfiguration()->Get(kMinimapPositionKey, ""))));
+    const int storedSize = SanitizeMinimapSize(
+        GetConfiguration()->GetInt(kMinimapSizeKey, _default_MinimapSize));
+    minimapSizeSelector->SetSelectedByName(int_to_str(storedSize));
+    minimapOrientationSelector->SetSelectedByName(
+        std::string("minimap_orientation_") +
+        MinimapOrientationName(SanitizeMinimapOrientation(
+            GetConfiguration()->Get(kMinimapOrientationKey, ""))));
   }
 
   // Initialization priority (new users default to Broadcast Standard, but an
@@ -368,6 +424,31 @@ void CameraPage::UpdatePlayerIndicatorFontValueText() {
       CameraPlayerIndicatorPositionFromValue(sliderPlayerIndicatorFont->GetValue());
   sliderPlayerIndicatorFont->SetValueText(std::to_string(CameraPlayerIndicatorPercent(position)) +
                                           "%");
+}
+
+// The three minimap settings are independent of the camera preset/perspective
+// and of each other, so each writes only its own key and pushes just that
+// change onto the live match (mid-match, no restart needed).
+void CameraPage::OnMinimapPositionChange() {
+  const std::string& selected = minimapPositionSelector->GetSelected();
+  GetConfiguration()->Set(kMinimapPositionKey, selected.substr(strlen("minimap_position_")));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshMinimapSettings();
+}
+
+void CameraPage::OnMinimapSizeChange() {
+  const std::string& selected = minimapSizeSelector->GetSelected();
+  GetConfiguration()->SetInt(kMinimapSizeKey, std::atoi(selected.c_str()));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshMinimapSettings();
+}
+
+void CameraPage::OnMinimapOrientationChange() {
+  const std::string& selected = minimapOrientationSelector->GetSelected();
+  GetConfiguration()->Set(kMinimapOrientationKey,
+                          selected.substr(strlen("minimap_orientation_")));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshMinimapSettings();
 }
 
 void CameraPage::ApplyCameraToMatch(e_CameraPerspective perspective, float zoom, float height,
