@@ -50,13 +50,17 @@ public:
 
   void ReloadAvatars(int teamID, unsigned int playerCount);
 
-  // Applies new position/size/orientation settings, re-laying out the pitch
-  // background and marker sizes to match. Safe to call mid-match.
+  // Applies new position/size/orientation/highlight settings, re-laying out the
+  // pitch background and marker sizes to match. Safe to call mid-match. Changing
+  // the highlight mode drops the cached highlight state so Put() re-resolves every
+  // avatar's sprite against the new mode on its next pass.
   void ApplySettings(e_MinimapPosition position, int sizePercent,
-                     e_MinimapOrientation orientation);
+                     e_MinimapOrientation orientation,
+                     e_MinimapHighlightMode highlightMode);
   e_MinimapPosition GetMinimapPosition() const { return position; }
   int GetSizePercent() const { return sizePercent; }
   e_MinimapOrientation GetOrientation() const { return orientation; }
+  e_MinimapHighlightMode GetHighlightMode() const { return highlightMode; }
 
   virtual void Process();
   virtual void Put();
@@ -73,6 +77,13 @@ protected:
   Gui2RadarBackground* bg;
   std::vector<Gui2Image*> team1avatars;
   std::vector<Gui2Image*> team2avatars;
+  // Per-avatar record of the above-player name-indicator state the avatar's sprite
+  // was last loaded for (parallel to team1avatars / team2avatars). The minimap
+  // draws on the graphics thread and a Gui2Image reloads its texture on LoadImage,
+  // so each avatar's sprite is swapped only when its player's indicator state
+  // actually flips -- never every frame.
+  std::vector<bool> team1highlighted;
+  std::vector<bool> team2highlighted;
   Gui2Image* ball;
 
   Match* match;
@@ -80,6 +91,7 @@ protected:
   e_MinimapPosition position;
   int sizePercent;
   e_MinimapOrientation orientation;
+  e_MinimapHighlightMode highlightMode;
 
   // The single source of truth for background AND marker placement, computed in
   // screen pixels by ApplyLayout. Put() maps world coordinates through this same

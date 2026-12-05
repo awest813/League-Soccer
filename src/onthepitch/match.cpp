@@ -43,6 +43,12 @@ e_MinimapOrientation ResolveMinimapOrientation() {
   return SanitizeMinimapOrientation(GetConfiguration()->Get(kMinimapOrientationKey));
 }
 
+e_MinimapHighlightMode ResolveMinimapHighlightMode() {
+  if (!GetConfiguration()->Exists(kMinimapHighlightActiveKey))
+    return e_Default_MinimapHighlightMode;
+  return SanitizeMinimapHighlightMode(GetConfiguration()->Get(kMinimapHighlightActiveKey));
+}
+
 }  // namespace
 
 const unsigned int replaySize_ms = 10000;
@@ -377,7 +383,7 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
       matchData->GetTeamData(0)->GetColor1(), matchData->GetTeamData(0)->GetColor2(),
       matchData->GetTeamData(1)->GetColor1(), matchData->GetTeamData(1)->GetColor2());
   radar->ApplySettings(ResolveMinimapPosition(), ResolveMinimapSizePercent(),
-                       ResolveMinimapOrientation());
+                       ResolveMinimapOrientation(), ResolveMinimapHighlightMode());
   root->AddView(radar.get());
   radar->Show();
 
@@ -1001,7 +1007,7 @@ void Match::RefreshPlayerHUDIndicatorScale() {
 void Match::RefreshMinimapSettings() {
   if (radar)
     radar->ApplySettings(ResolveMinimapPosition(), ResolveMinimapSizePercent(),
-                         ResolveMinimapOrientation());
+                         ResolveMinimapOrientation(), ResolveMinimapHighlightMode());
 }
 
 void Match::RefreshPlayerIndicatorScale() {

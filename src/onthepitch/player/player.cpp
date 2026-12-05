@@ -100,6 +100,7 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode,
 
   buf_nameCaptionShowCondition = false;
   buf_debugCaptionShowCondition = false;
+  buf_humanControlledActiveCondition = false;
   if (GetDebugMode() != e_DebugMode_Off)
     buf_nameCaptionShowCondition = true;
   if (GetDebugMode() != e_DebugMode_Off)
@@ -398,10 +399,13 @@ void Player::PreparePutBuffers(unsigned long snapshotTime_ms) {
   PlayerBase::PreparePutBuffers(snapshotTime_ms);
 
   if (GetDebugMode() == e_DebugMode_Off) {
-    buf_nameCaptionShowCondition = team->IsHumanControlled(id);
-    if (team->GetHumanGamerCount() == 0)
-      buf_nameCaptionShowCondition = team->GetDesignatedTeamPossessionPlayer() == this;
+    buf_nameCaptionShowCondition = IsNameIndicatorActive();
   }
+  // Snapshot the CPU-active distinction for the graphics thread (the minimap's
+  // "On, except CPU" mode). Computed here on the game thread from live selection /
+  // possession state, then published via FetchPutBuffers, exactly like the
+  // indicator visibility above.
+  buf_humanControlledActiveCondition = IsHumanControlledActive();
   e_PlayerColor playerColor = team->GetPlayerColor(id);
   switch (playerColor) {
     case e_PlayerColor_Green:
@@ -450,6 +454,7 @@ void Player::FetchPutBuffers(unsigned long putTime_ms) {
 
   fetchedbuf_nameCaptionShowCondition = buf_nameCaptionShowCondition;
   fetchedbuf_debugCaptionShowCondition = buf_debugCaptionShowCondition;
+  fetchedbuf_humanControlledActiveCondition = buf_humanControlledActiveCondition;
   fetchedbuf_nameCaption = buf_nameCaption;
   fetchedbuf_debugCaption = buf_debugCaption;
   fetchedbuf_nameCaptionPos = buf_nameCaptionPos;
@@ -466,6 +471,23 @@ float Player::IndicatorFontTargetScale() const {
   const int position =
       CameraPlayerIndicatorPositionFromPercent(std::round(percent / 50.0f) * 50.0f);
   return CameraPlayerIndicatorScale(position);
+}
+
+bool Player::IsNameIndicatorActive() const {
+  if (GetDebugMode() != e_DebugMode_Off) return true;
+  if (team->GetHumanGamerCount() == 0)
+    return team->GetDesignatedTeamPossessionPlayer() == this;
+  return team->IsHumanControlled(id);
+}
+
+bool Player::IsHumanControlledActive() const {
+  // Only a team with no human gamers has a CPU-controlled active player: its
+  // designated possession player (the very player whose name indicator the
+  // possession fallback in IsNameIndicatorActive turns on). On a team with human
+  // gamers every active player is human-controlled, so this is false -- the CPU
+  // exception must never suppress a human-controlled player.
+  if (team->GetHumanGamerCount() != 0) return false;
+  return team->GetDesignatedTeamPossessionPlayer() == this;
 }
 
 void Player::ApplyIndicatorFontSize() {

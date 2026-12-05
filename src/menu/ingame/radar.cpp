@@ -82,6 +82,7 @@ Gui2Radar::Gui2Radar(Gui2WindowManager* windowManager, const std::string& name, 
       position(e_Default_MinimapPosition),
       sizePercent(_default_MinimapSize),
       orientation(e_Default_MinimapOrientation),
+      highlightMode(e_Default_MinimapHighlightMode),
       color1_1(color1_1),
       color1_2(color1_2),
       color2_1(color2_1),
@@ -100,7 +101,7 @@ Gui2Radar::Gui2Radar(Gui2WindowManager* windowManager, const std::string& name, 
   ball->LoadImage("media/menu/radar/ball.png");
   ball->Show();
 
-  ApplySettings(position, sizePercent, orientation);
+  ApplySettings(position, sizePercent, orientation, highlightMode);
 
   this->Show();
 }
@@ -108,10 +109,12 @@ Gui2Radar::Gui2Radar(Gui2WindowManager* windowManager, const std::string& name, 
 Gui2Radar::~Gui2Radar() {}
 
 void Gui2Radar::ApplySettings(e_MinimapPosition newPosition, int newSizePercent,
-                              e_MinimapOrientation newOrientation) {
+                              e_MinimapOrientation newOrientation,
+                              e_MinimapHighlightMode newHighlightMode) {
   position = newPosition;
   sizePercent = SanitizeMinimapSize(newSizePercent);
   orientation = newOrientation;
+  highlightMode = newHighlightMode;
 
   ApplyLayout();
 
@@ -122,17 +125,20 @@ void Gui2Radar::ApplySettings(e_MinimapPosition newPosition, int newSizePercent,
   ball->SetSize(PercentWidth(ballSizePx), PercentHeight(ballSizePx));
 
   // Existing avatars were sized for the previous scale; drop them so Put()
-  // recreates them at the new size.
+  // recreates them at the new size. Clearing the highlight bookkeeping too means
+  // Put() re-resolves every avatar's sprite under the new highlight mode.
   for (auto* avatar : team1avatars) {
     avatar->Exit();
     delete avatar;
   }
   team1avatars.clear();
+  team1highlighted.clear();
   for (auto* avatar : team2avatars) {
     avatar->Exit();
     delete avatar;
   }
   team2avatars.clear();
+  team2highlighted.clear();
 }
 
 // Converts a screen-pixel length to the window-relative percent the GUI expects.
@@ -172,13 +178,18 @@ void Gui2Radar::ApplyLayout() {
 
 void Gui2Radar::ReloadAvatars(int teamID, unsigned int playerCount) {
   auto& avatars = (teamID == 0) ? team1avatars : team2avatars;
-  std::string imgPath = (teamID == 0) ? "media/menu/radar/p1.png" : "media/menu/radar/p2.png";
+  auto& highlighted = (teamID == 0) ? team1highlighted : team2highlighted;
+  // Avatars are created on the ordinary (non-highlighted) team sprite; Put() swaps
+  // individual dots to the highlighted sprite when their player's above-player name
+  // indicator is active, and tracks that state in `highlighted`.
+  const std::string imgPath = MinimapAvatarSprite(teamID, false);
 
   for (auto* avatar : avatars) {
     avatar->Exit();
     delete avatar;
   }
   avatars.clear();
+  highlighted.clear();
 
   for (unsigned int i = 0; i < playerCount; i++) {
     Gui2Image* avatar =
@@ -189,6 +200,7 @@ void Gui2Radar::ReloadAvatars(int teamID, unsigned int playerCount) {
     avatar->LoadImage(imgPath);
     avatar->Show();
     avatars.push_back(avatar);
+    highlighted.push_back(false);
   }
 }
 
@@ -220,6 +232,7 @@ void Gui2Radar::Put() {
     std::vector<Player*> teamPlayers;
     match->GetActiveTeamPlayers(t, teamPlayers);
     auto& avatars = (t == 0) ? team1avatars : team2avatars;
+    auto& highlighted = (t == 0) ? team1highlighted : team2highlighted;
 
     if (teamPlayers.size() != avatars.size()) {
       ReloadAvatars(t, teamPlayers.size());
@@ -228,6 +241,27 @@ void Gui2Radar::Put() {
     for (unsigned int i = 0; i < teamPlayers.size(); i++) {
       Vector3 pos = place(teamPlayers.at(i)->GetPosition(), avatarSizePx);
       avatars.at(i)->SetPosition(pos.coords[0], pos.coords[1]);
+
+      // Highlight the dots whose above-player name indicator is currently rendered
+      // on the pitch, filtered by the configured highlight mode. Both inputs are
+      // graphics-thread-safe double-buffered snapshots the caption itself draws
+      // from -- not live selection state, not the bottom-corner HUD -- so the
+      // minimap highlights exactly the players with a visible name (minus the
+      // CPU-controlled active player in "On, except CPU" mode) without a data
+      // race. Team 0's dots are blue-centred, team 1's red-centred; only the outer
+      // ring changes.
+      const Player* player = teamPlayers.at(i);
+      const bool indicatorActive = player->IsNameIndicatorShown();
+      const bool cpuActive = player->IsHumanControlledActiveShown();
+      const bool shouldHighlight =
+          MinimapHighlightActive(highlightMode, indicatorActive, cpuActive);
+      if (i >= highlighted.size()) {
+        highlighted.resize(teamPlayers.size(), false);
+      }
+      if (highlighted.at(i) != shouldHighlight) {
+        avatars.at(i)->LoadImage(MinimapAvatarSprite(t, shouldHighlight));
+        highlighted.at(i) = shouldHighlight;
+      }
     }
   }
 }

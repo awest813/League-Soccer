@@ -29,7 +29,6 @@ protected:
 
   Gui2Image* hudBackingImage[2];
   Gui2Caption* playerNameCaption[2];
-  Gui2Caption* roleCaption[2];
   Gui2Caption* conditionCaption[2];
   Gui2Image* staminaImage[2];
   Gui2Image* powerGaugeImage[2];
@@ -37,7 +36,6 @@ protected:
   float indicatorScale;
 
   std::string lastPlayerName[2];
-  std::string lastRole[2];
   std::string lastCondition[2];
   float lastStamina[2];
   float lastPowerGauge[2];

@@ -33,9 +33,21 @@ enum class e_MinimapOrientation {
   Vertical
 };
 
+// How the minimap highlights active players (those with a visible above-player
+// name indicator). Off disables the yellow ring entirely; On reproduces the
+// historical behaviour of highlighting every active player; OnExceptCpu keeps the
+// yellow ring for human-controlled active players but suppresses it for the
+// CPU-controlled designated active player (the CPU opponent's "selected" player).
+enum class e_MinimapHighlightMode {
+  Off = 0,
+  On,
+  OnExceptCpu
+};
+
 const e_MinimapPosition e_Default_MinimapPosition = e_MinimapPosition::Bottom;
 const int _default_MinimapSize = 100;
 const e_MinimapOrientation e_Default_MinimapOrientation = e_MinimapOrientation::Horizontal;
+const e_MinimapHighlightMode e_Default_MinimapHighlightMode = e_MinimapHighlightMode::On;
 
 // --- configuration keys -----------------------------------------------------
 
@@ -43,6 +55,7 @@ const e_MinimapOrientation e_Default_MinimapOrientation = e_MinimapOrientation::
 inline const char* const kMinimapPositionKey = "minimap_position";
 inline const char* const kMinimapSizeKey = "minimap_size";
 inline const char* const kMinimapOrientationKey = "minimap_orientation";
+inline const char* const kMinimapHighlightActiveKey = "minimap_highlight_active";
 
 // Stable, non-localized strings written to the configuration file.
 inline const char* MinimapPositionName(e_MinimapPosition position) {
@@ -71,6 +84,30 @@ inline e_MinimapPosition SanitizeMinimapPosition(const std::string& value) {
 inline e_MinimapOrientation SanitizeMinimapOrientation(const std::string& value) {
   if (value == "vertical") return e_MinimapOrientation::Vertical;
   return e_MinimapOrientation::Horizontal;
+}
+
+// Stable, non-localized strings for the highlight mode. "on" is the default and
+// reproduces the historical behaviour, so existing users keep their highlights.
+inline const char* MinimapHighlightModeName(e_MinimapHighlightMode mode) {
+  switch (mode) {
+    case e_MinimapHighlightMode::Off: return "off";
+    case e_MinimapHighlightMode::OnExceptCpu: return "on_except_cpu";
+    case e_MinimapHighlightMode::On:
+    default: return "on";
+  }
+}
+
+// Missing, malformed or out-of-range stored values fall back to On so existing
+// users and corrupt configurations keep the historical highlighting.
+inline e_MinimapHighlightMode SanitizeMinimapHighlightMode(const std::string& value) {
+  if (value == "off") return e_MinimapHighlightMode::Off;
+  if (value == "on_except_cpu") return e_MinimapHighlightMode::OnExceptCpu;
+  return e_MinimapHighlightMode::On;
+}
+
+inline e_MinimapHighlightMode MinimapHighlightModeFromValue(int value) {
+  if (value < 0 || value > 2) return e_Default_MinimapHighlightMode;
+  return static_cast<e_MinimapHighlightMode>(value);
 }
 
 // The supported discrete sizes. 100% reproduces the original minimap.
@@ -456,6 +493,60 @@ inline MinimapScreenGeometry ComputeMinimapScreenGeometry(int windowWidthPx, int
   g.AvatarSizePx = shortPx * kMarkerAvatarShortFraction;
   g.BallSizePx = shortPx * kMarkerBallShortFraction;
   return g;
+}
+
+// --- player-dot sprite selection --------------------------------------------
+
+// Ordinary player dots are the team-coloured sprite: a red (team 1) or blue
+// (team 0) centre with a thin white outer ring. A player whose above-player name
+// indicator is currently active is drawn with the highlighted variant instead,
+// which keeps the same red/blue centre and the same outer silhouette but replaces
+// the thin white ring with a much thicker yellow one (>= 3x the white ring), so
+// controlled / selected players are immediately identifiable on the minimap. Both
+// variants are 64x64 with identical alpha, so swapping between them for a given
+// dot never changes that dot's on-screen size or position.
+inline const char* const kMinimapAvatarSpriteTeam0 = "media/menu/radar/p1.png";
+inline const char* const kMinimapAvatarSpriteTeam1 = "media/menu/radar/p2.png";
+inline const char* const kMinimapAvatarSpriteTeam0Highlight =
+    "media/menu/radar/p1_highlight.png";
+inline const char* const kMinimapAvatarSpriteTeam1Highlight =
+    "media/menu/radar/p2_highlight.png";
+
+// Resolves the player-dot sprite for a team (0 or 1) and the player's above-player
+// name-indicator state. Pure so the selection is testable without a window manager
+// or a live match. The highlight flag comes from Player::IsNameIndicatorActive()
+// (the same condition that drives the on-pitch caption), never from the
+// bottom-corner HUD indicators or from human ownership alone.
+inline const char* MinimapAvatarSprite(int teamID, bool nameIndicatorActive) {
+  if (teamID == 0)
+    return nameIndicatorActive ? kMinimapAvatarSpriteTeam0Highlight
+                               : kMinimapAvatarSpriteTeam0;
+  return nameIndicatorActive ? kMinimapAvatarSpriteTeam1Highlight
+                             : kMinimapAvatarSpriteTeam1;
+}
+
+// Resolves whether a given player dot is highlighted, combining the persisted
+// highlight mode with the two per-player graphics-thread-safe snapshots the radar
+// already has: whether the above-player name indicator is rendered, and whether
+// the player is a CPU-controlled active player (a CPU side's designated possession
+// player, which OnExceptCpu suppresses). Pure so the selection is testable without
+// a window manager or a live match.
+//
+//   Off          -> never highlighted
+//   On           -> highlighted whenever the name indicator is shown (historical)
+//   OnExceptCpu  -> highlighted unless it is the CPU-controlled active player
+//
+inline bool MinimapHighlightActive(e_MinimapHighlightMode mode, bool nameIndicatorShown,
+                                   bool cpuControlledActive) {
+  switch (mode) {
+    case e_MinimapHighlightMode::Off:
+      return false;
+    case e_MinimapHighlightMode::OnExceptCpu:
+      return nameIndicatorShown && !cpuControlledActive;
+    case e_MinimapHighlightMode::On:
+    default:
+      return nameIndicatorShown;
+  }
 }
 
 }  // namespace blunted

@@ -20,9 +20,9 @@ using blunted::e_CameraPerspective;
 using blunted::e_CameraPreset;
 
 // The full ordered menu, spelled out so a reordering or rename is caught.
-TEST(CameraPresets, TenEntriesInMenuOrder) {
+TEST(CameraPresets, ElevenEntriesInMenuOrder) {
   const std::vector<CameraPresetDef>& presets = CameraPresets();
-  ASSERT_EQ(presets.size(), 10u);
+  ASSERT_EQ(presets.size(), 11u);
 
   // Custom leads the list as the default selection.
   EXPECT_EQ(presets[0].id, e_CameraPreset::Custom);
@@ -48,8 +48,12 @@ TEST(CameraPresets, TenEntriesInMenuOrder) {
   EXPECT_EQ(presets[7].name, std::string("1st Person Like"));
   EXPECT_EQ(presets[8].id, e_CameraPreset::ThirdPersonLow);
   EXPECT_EQ(presets[8].name, std::string("3rd Person Low"));
-  EXPECT_EQ(presets[9].id, e_CameraPreset::ThirdPersonHigh);
-  EXPECT_EQ(presets[9].name, std::string("3rd Person High"));
+  // The former "3rd Person High" was renamed to Medium (same values); a new, taller
+  // High preset slots in beside it so the three 3rd-person presets read low/medium/high.
+  EXPECT_EQ(presets[9].id, e_CameraPreset::ThirdPersonMedium);
+  EXPECT_EQ(presets[9].name, std::string("3rd Person Medium"));
+  EXPECT_EQ(presets[10].id, e_CameraPreset::ThirdPersonHigh);
+  EXPECT_EQ(presets[10].name, std::string("3rd Person High"));
 }
 
 // The localeKey is the suffix of the camera_preset_<localeKey> translation key
@@ -102,7 +106,8 @@ TEST(CameraPresets, VerticalAndPlayerSliderValues) {
       {e_CameraPreset::VerticalLow, 0.86f, 0.66f, 0.14f, 0.90f},
       {e_CameraPreset::FirstPersonLike, 1.00f, 0.00f, 0.08f, 0.88f},
       {e_CameraPreset::ThirdPersonLow, 0.74f, 0.28f, 0.12f, 0.88f},
-      {e_CameraPreset::ThirdPersonHigh, 0.74f, 0.28f, 0.32f, 0.88f},
+      {e_CameraPreset::ThirdPersonMedium, 0.74f, 0.28f, 0.32f, 0.88f},
+      {e_CameraPreset::ThirdPersonHigh, 0.74f, 0.28f, 0.70f, 0.88f},
   };
   for (const Expected& e : expected) {
     const CameraPresetDef& def = GetCameraPreset(e.id);
@@ -265,7 +270,7 @@ TEST(CameraPresets, ManualSliderChangeUnderPresetKeepsEditedValues) {
 // switches to Custom and carries the applied slider values over unchanged.
 TEST(CameraPresets, ManualCameraChangeKeepsSliderValues) {
   CameraMenuState state{e_CameraPerspective_Broadcast, 0.62f, 0.44f, 0.28f, 0.11f};
-  ApplyCameraPreset(e_CameraPreset::ThirdPersonHigh, state);
+  ApplyCameraPreset(e_CameraPreset::ThirdPersonMedium, state);
   ASSERT_EQ(state.perspective, e_CameraPerspective_Player);
   ASSERT_FLOAT_EQ(state.height, 0.32f);
   // The user switches the camera; sliders are untouched.
@@ -304,6 +309,8 @@ TEST(CameraPresets, MatchCameraPresetRestoresMatchingConfiguration) {
   EXPECT_EQ(MatchCameraPreset(e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f),
             e_CameraPreset::ThirdPersonLow);
   EXPECT_EQ(MatchCameraPreset(e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f),
+            e_CameraPreset::ThirdPersonMedium);
+  EXPECT_EQ(MatchCameraPreset(e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f),
             e_CameraPreset::ThirdPersonHigh);
   // Broadcast presets are fixed-value too, so a saved Broadcast configuration
   // restores the specific Broadcast preset it was captured from.
@@ -377,6 +384,51 @@ TEST(CameraPresets, UnmatchedConfigurationResolvesToCustom) {
   // 0.01, so 0.05 off is clearly a different configuration).
   EXPECT_EQ(MatchCameraPreset(e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.05f),
             e_CameraPreset::Custom);
+}
+
+// The former "3rd Person High" was renamed to "3rd Person Medium" and keeps the
+// exact slider values it always had; only its displayed name/localeKey changed.
+TEST(CameraPresets, RenamedMediumKeepsFormerHighValues) {
+  const CameraPresetDef& medium = GetCameraPreset(e_CameraPreset::ThirdPersonMedium);
+  EXPECT_EQ(medium.name, std::string("3rd Person Medium"));
+  EXPECT_EQ(std::string(medium.localeKey), "thirdperson_medium");
+  EXPECT_EQ(medium.perspective, e_CameraPerspective_Player);
+  EXPECT_FLOAT_EQ(medium.zoom, 0.74f);
+  EXPECT_FLOAT_EQ(medium.fov, 0.28f);
+  EXPECT_FLOAT_EQ(medium.height, 0.32f);
+  EXPECT_FLOAT_EQ(medium.angleFactor, 0.88f);
+}
+
+// The new "3rd Person High" preset carries the requested taller camera: Zoom 74,
+// FOV 28, Height 70, Look-ahead 88 (stored as normalized 0..1 slider positions).
+TEST(CameraPresets, NewHighPresetHasRequestedValues) {
+  const CameraPresetDef& high = GetCameraPreset(e_CameraPreset::ThirdPersonHigh);
+  EXPECT_EQ(high.name, std::string("3rd Person High"));
+  EXPECT_EQ(std::string(high.localeKey), "thirdperson_high");
+  EXPECT_EQ(high.perspective, e_CameraPerspective_Player);
+  EXPECT_FLOAT_EQ(high.zoom, 0.74f);
+  EXPECT_FLOAT_EQ(high.fov, 0.28f);
+  EXPECT_FLOAT_EQ(high.height, 0.70f);
+  EXPECT_FLOAT_EQ(high.angleFactor, 0.88f);
+
+  // Selecting it applies all four values (and the Player camera) to the menu state.
+  CameraMenuState state{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f};
+  ApplyCameraPreset(e_CameraPreset::ThirdPersonHigh, state);
+  EXPECT_EQ(state.perspective, e_CameraPerspective_Player);
+  EXPECT_FLOAT_EQ(state.zoom, 0.74f);
+  EXPECT_FLOAT_EQ(state.fov, 0.28f);
+  EXPECT_FLOAT_EQ(state.height, 0.70f);
+  EXPECT_FLOAT_EQ(state.angleFactor, 0.88f);
+}
+
+// The three 3rd-person presets read low/medium/high by increasing camera height and
+// are mutually distinct, so each is a separate starting configuration.
+TEST(CameraPresets, ThirdPersonPresetsAreLowMediumHigh) {
+  const float lowHeight = GetCameraPreset(e_CameraPreset::ThirdPersonLow).height;
+  const float mediumHeight = GetCameraPreset(e_CameraPreset::ThirdPersonMedium).height;
+  const float highHeight = GetCameraPreset(e_CameraPreset::ThirdPersonHigh).height;
+  EXPECT_LT(lowHeight, mediumHeight);
+  EXPECT_LT(mediumHeight, highHeight);
 }
 
 }  // namespace

@@ -740,6 +740,46 @@ TEST(MinimapConfig, MissingKeysDefaultToHistoricalValues) {
   EXPECT_EQ(SanitizeMinimapSize(config.GetInt(kMinimapSizeKey, _default_MinimapSize)), 100);
   EXPECT_EQ(SanitizeMinimapOrientation(config.Get(kMinimapOrientationKey, std::string(""))),
             e_Default_MinimapOrientation);
+  // A user with no saved highlight value keeps the historical behaviour (On).
+  EXPECT_EQ(SanitizeMinimapHighlightMode(config.Get(kMinimapHighlightActiveKey, std::string(""))),
+            e_Default_MinimapHighlightMode);
+  EXPECT_EQ(e_Default_MinimapHighlightMode, e_MinimapHighlightMode::On);
+}
+
+// Every highlight mode round-trips through its stable serialized name.
+TEST(MinimapConfig, HighlightModeRoundTrip) {
+  const e_MinimapHighlightMode modes[] = {e_MinimapHighlightMode::Off,
+                                          e_MinimapHighlightMode::On,
+                                          e_MinimapHighlightMode::OnExceptCpu};
+  for (e_MinimapHighlightMode mode : modes) {
+    Properties config;
+    config.Set(kMinimapHighlightActiveKey, std::string(MinimapHighlightModeName(mode)));
+    EXPECT_EQ(SanitizeMinimapHighlightMode(config.Get(kMinimapHighlightActiveKey, std::string(""))),
+              mode);
+  }
+}
+
+// The highlight setting is stored independently of the other minimap settings:
+// writing it never disturbs them and vice versa.
+TEST(MinimapConfig, HighlightSettingIndependent) {
+  Properties config;
+  config.Set(kMinimapPositionKey, std::string("top"));
+  config.SetInt(kMinimapSizeKey, 250);
+  config.Set(kMinimapOrientationKey, std::string("vertical"));
+  config.Set(kMinimapHighlightActiveKey, std::string("on_except_cpu"));
+
+  // Changing the highlight mode leaves the other three untouched.
+  config.Set(kMinimapHighlightActiveKey, std::string("off"));
+  EXPECT_EQ(config.Get(kMinimapPositionKey), std::string("top"));
+  EXPECT_EQ(config.GetInt(kMinimapSizeKey, _default_MinimapSize), 250);
+  EXPECT_EQ(config.Get(kMinimapOrientationKey), std::string("vertical"));
+  EXPECT_EQ(SanitizeMinimapHighlightMode(config.Get(kMinimapHighlightActiveKey, std::string(""))),
+            e_MinimapHighlightMode::Off);
+
+  // Changing another setting leaves the highlight mode untouched.
+  config.SetInt(kMinimapSizeKey, 150);
+  EXPECT_EQ(SanitizeMinimapHighlightMode(config.Get(kMinimapHighlightActiveKey, std::string(""))),
+            e_MinimapHighlightMode::Off);
 }
 
 // Every supported position and orientation round-trips through its stable name.

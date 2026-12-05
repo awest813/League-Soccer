@@ -11,6 +11,25 @@ using namespace blunted;
 
 namespace {
 
+// Width of each of the page's two columns (CAMERA / HUD), in window-percent. This
+// matches the rendered width of the camera sliders (27), which is the widest
+// control that must keep its full size. Sizing every CAMERA/HUD control to this
+// width makes each column exactly as wide as its contents need, so no space is
+// wasted between the columns. Captions and pulldown entries auto-shrink their text
+// to fit (see Gui2Caption), so narrower selectors/labels still render fully.
+constexpr float kCameraColumnWidth = 27.0f;
+
+// Placement of the Back button, which sits on the frame below the two-column grid
+// rather than inside it (a grid cell cannot span both columns). It is centred across
+// the overall page width: the panel is 80 wide, so a 20-wide button at frame x=30
+// spans 30..50 and is centred on the panel's centre (40). The vertical position
+// clears the bottom of the grid's content: the grid spans frame y 2..68, its final
+// HUD slider occupies y 61.5..67.5, so Back at y=70 (one ~4-unit menu-row pitch
+// lower than the old 66, which overlapped that slider) leaves a clear gap and stays
+// inside the 90-tall frame.
+constexpr float kBackButtonX = 30.0f;
+constexpr float kBackButtonY = 70.0f;
+
 const char* PerspectiveLocaleKey(e_CameraPerspective perspective) {
   switch (perspective) {
     case e_CameraPerspective_Vertical:
@@ -39,6 +58,99 @@ const char* AngleFactorLocaleKey(e_CameraPerspective perspective) {
 }
 
 }  // namespace
+
+// The page's two-column grid. The base Gui2Grid moves one row AND one column per
+// step and only lands on a control selectable at the same row, so the interleaved
+// heading labels would block a clean horizontal jump between the CAMERA and HUD
+// columns. This subclass intercepts the horizontal moves on the non-slider pulldown
+// entries (which ignore LEFT/RIGHT while closed, so the grid sees them) to jump to
+// the top entry of the opposite column. It also hands focus to the page's Back
+// button (which lives below the grid, outside it) when the user moves DOWN off the
+// bottom of either column. Everything else -- slider value adjustment (sliders
+// consume LEFT/RIGHT before the grid ever sees it) and UP/DOWN within a column --
+// is left to the base implementation.
+class CameraMenuGrid : public Gui2Grid {
+ public:
+  CameraMenuGrid(Gui2WindowManager* windowManager, const std::string& name, float x_percent,
+                 float y_percent, float width_percent, float height_percent)
+      : Gui2Grid(windowManager, name, x_percent, y_percent, width_percent, height_percent) {}
+
+  // rightColumnTop: where RIGHT from the left column lands (top of the HUD column).
+  // leftColumnTop: where LEFT from the HUD column lands (top of the CAMERA column).
+  void SetColumnSwitchTargets(Gui2View* rightColumnTop, Gui2View* leftColumnTop) {
+    rightColumnTop_ = rightColumnTop;
+    leftColumnTop_ = leftColumnTop;
+  }
+
+  // backButton: the page's Back button, placed below the grid. DOWN off the bottom
+  // of either column moves focus to it.
+  void SetBackButton(Gui2View* backButton) { backButton_ = backButton; }
+
+  virtual void ProcessWindowingEvent(WindowingEvent* event) override {
+    // Sync selectedRow/selectedCol to whichever view currently holds focus (same as
+    // the base), so the column check below always reflects the real focused control.
+    for (unsigned int i = 0; i < container.size(); i++) {
+      if (container.at(i).view->IsInFocusPath()) {
+        selectedRow = container.at(i).row;
+        selectedCol = container.at(i).col;
+        break;
+      }
+    }
+
+    const Vector3 direction = event->GetDirection();
+    const bool right = direction.coords[0] > 0.75f;
+    const bool left = direction.coords[0] < -0.75f;
+    const bool down = direction.coords[1] > 0.75f;
+    if (right || left) {
+      Gui2View* focused = GetSelectedView();
+      // Only the closed pulldowns act as column switches; a focused slider never
+      // reaches here (it consumes LEFT/RIGHT to change its value).
+      if (focused && dynamic_cast<Gui2Pulldown*>(focused) != nullptr) {
+        Gui2View* target = nullptr;
+        if (right && selectedCol == 0)
+          target = rightColumnTop_;
+        else if (left && selectedCol == 1)
+          target = leftColumnTop_;
+        if (target) {
+          target->SetFocus();
+          selectedRow = GetRow(target);
+          selectedCol = GetColumn(target);
+          switchDelay_ms = 0;
+          event->Accept();
+          return;
+        }
+      }
+    }
+    // DOWN off the bottom of the current column reaches the Back button, which sits
+    // below the grid and is not part of either column's vertical sequence. The base
+    // grid would run off its last row in that column and just Ignore() the event, so
+    // intercept it here whenever the focused control is already on its column's last
+    // row.
+    if (down && backButton_ && selectedRow >= LastContentRowInColumn(selectedCol)) {
+      backButton_->SetFocus();
+      switchDelay_ms = 0;
+      event->Accept();
+      return;
+    }
+    Gui2Grid::ProcessWindowingEvent(event);
+  }
+
+ protected:
+  // The highest row that holds a control in the given column (the two columns end on
+  // different rows: CAMERA on its angle slider, HUD on the indicator-font slider).
+  int LastContentRowInColumn(int col) const {
+    int last = -1;
+    for (const GridContainer& cell : container) {
+      if (cell.col == col && cell.row > last)
+        last = cell.row;
+    }
+    return last;
+  }
+
+  Gui2View* rightColumnTop_ = nullptr;
+  Gui2View* leftColumnTop_ = nullptr;
+  Gui2View* backButton_ = nullptr;
+};
 
 CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData),
@@ -90,93 +202,154 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
                                           uppercaseLabel("camera_hud_player_indicator_font_size"));
   sliderHudIndicatorFont->SetQuantization(3);
 
-  // Three minimap presentation settings, independent of the camera preset and
-  // perspective. Defaults (Bottom / 100% / Horizontal) reproduce the historical
-  // minimap.
+  // Four minimap presentation settings, independent of the camera preset and
+  // perspective. Defaults (Bottom / 100% / Horizontal / On) reproduce the
+  // historical minimap.
   minimapPositionSelector =
-      new Gui2Pulldown(windowManager, "cam_minimappositionselector", 0, 0, 56, 3);
+      new Gui2Pulldown(windowManager, "cam_minimappositionselector", 0, 0, kCameraColumnWidth, 3);
   minimapPositionSelector->AddEntry(TR("minimap_position_bottom"), "minimap_position_bottom");
   minimapPositionSelector->AddEntry(TR("minimap_position_top"), "minimap_position_top");
   minimapPositionSelector->AddEntry(TR("minimap_position_left"), "minimap_position_left");
   minimapPositionSelector->AddEntry(TR("minimap_position_right"), "minimap_position_right");
   minimapPositionSelector->sig_OnChange.connect([this](...) { OnMinimapPositionChange(); });
 
-  minimapSizeSelector = new Gui2Pulldown(windowManager, "cam_minimapsizeselector", 0, 0, 56, 3);
+  minimapSizeSelector =
+      new Gui2Pulldown(windowManager, "cam_minimapsizeselector", 0, 0, kCameraColumnWidth, 3);
   for (int i = 0; i < kMinimapSizeCount; i++) {
     const std::string name = int_to_str(MinimapSizes()[i]);
     minimapSizeSelector->AddEntry(name + "%", name);
   }
   minimapSizeSelector->sig_OnChange.connect([this](...) { OnMinimapSizeChange(); });
 
-  minimapOrientationSelector =
-      new Gui2Pulldown(windowManager, "cam_minimaporientationselector", 0, 0, 56, 3);
+  minimapOrientationSelector = new Gui2Pulldown(
+      windowManager, "cam_minimaporientationselector", 0, 0, kCameraColumnWidth, 3);
   minimapOrientationSelector->AddEntry(TR("minimap_orientation_horizontal"),
                                        "minimap_orientation_horizontal");
   minimapOrientationSelector->AddEntry(TR("minimap_orientation_vertical"),
                                        "minimap_orientation_vertical");
   minimapOrientationSelector->sig_OnChange.connect([this](...) { OnMinimapOrientationChange(); });
 
-  Gui2Caption* title =
-      new Gui2Caption(windowManager, "caption_camera", 2, 2, 56, 3, TR("camera_title"));
-  frame->AddView(title);
-  title->Show();
-
-  Gui2Grid* grid = new Gui2Grid(windowManager, "camgrid", 2, 6, 56, 62);
+  // Whether active players get the yellow minimap ring: never, always (the
+  // historical behaviour), or always except the CPU-controlled active player.
+  minimapHighlightSelector = new Gui2Pulldown(
+      windowManager, "cam_minimaphighlightselector", 0, 0, kCameraColumnWidth, 3);
+  minimapHighlightSelector->AddEntry(TR("minimap_highlight_off"), "minimap_highlight_off");
+  minimapHighlightSelector->AddEntry(TR("minimap_highlight_on"), "minimap_highlight_on");
+  minimapHighlightSelector->AddEntry(TR("minimap_highlight_on_except_cpu"),
+                                     "minimap_highlight_on_except_cpu");
+  minimapHighlightSelector->sig_OnChange.connect([this](...) { OnMinimapHighlightChange(); });
 
   BuildPresetSelector();
   BuildCameraSelector();
-  // The Preset popup holds all ten entries without scrolling.
-  presetSelector->SetMaxVisibleRows(10);
+  // The Preset popup holds all eleven entries (Custom, three Broadcast, three
+  // Vertical, 1st Person, and the three 3rd-person presets) at once, so the full
+  // list is visible without scrolling.
+  presetSelector->SetMaxVisibleRows(11);
 
-  // Vertical layout: each selector gets a full-width uppercase heading label on
-  // the row above it, then the selector spans the same width as the slider rows.
-  // Labels reuse the selector locale strings, uppercased to match the menu's
-  // capitalization convention; the translations themselves are unchanged.
+  // Two-column layout. The left CAMERA column keeps every existing camera control
+  // in its original order; the right HUD column holds the four minimap settings
+  // under a new HUD heading. Each column gets a larger-font heading caption on its
+  // top row (matching the previous page title's treatment), and each setting keeps
+  // a smaller uppercase heading label on the row above its selector.
   //
   // A caption's font scales with its height_percent (zoomy = h / glyphHeight), so
-  // the labels use the same ~2 height as the slider captions (sliderHeight*0.34 ≈
-  // 2.04) to read as small headings, while the selectors keep their height-3
-  // buttons for the larger selected/selectable item text.
-  // A Gui2Caption renders its text at its own height, while a Gui2Button renders
-  // its caption at (button height - 0.6). So the height-3 selector buttons and
-  // popup entries render text at an effective 2.4. Keeping these headings at 2.0
-  // (matching the slider-label captions at sliderHeight*0.34) makes them read
-  // smaller than the selector text, restoring the intended hierarchy.
+  // the column headings use height 3 (the previous page title's size, slightly
+  // larger than a setting label) while the per-setting labels use ~2 to read as
+  // small headings. A Gui2Caption renders its text at its own height, while a
+  // Gui2Button renders its caption at (button height - 0.6), so the height-3
+  // selector buttons and popup entries render text at an effective 2.4; keeping the
+  // setting labels at 2.0 makes them read smaller than the selector text, restoring
+  // the intended hierarchy.
   constexpr float kCameraHeadingHeight = 2.0f;
-  Gui2Caption* presetLabel = new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, 56,
-                                             kCameraHeadingHeight, uppercaseLabel("camera_preset"));
-  Gui2Caption* cameraLabel =
-      new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, 56, kCameraHeadingHeight,
-                      uppercaseLabel("camera_perspective"));
-  Gui2Caption* minimapPositionLabel =
-      new Gui2Caption(windowManager, "caption_minimap_position", 0, 0, 56, kCameraHeadingHeight,
-                      uppercaseLabel("minimap_position"));
-  Gui2Caption* minimapSizeLabel = new Gui2Caption(windowManager, "caption_minimap_size", 0, 0, 56,
-                                                  kCameraHeadingHeight, uppercaseLabel("minimap_size"));
-  Gui2Caption* minimapOrientationLabel =
-      new Gui2Caption(windowManager, "caption_minimap_orientation", 0, 0, 56, kCameraHeadingHeight,
-                      uppercaseLabel("minimap_orientation"));
-  grid->AddView(presetLabel, 0, 0);
-  grid->AddView(presetSelector, 1, 0);
-  grid->AddView(cameraLabel, 2, 0);
-  grid->AddView(cameraSelector, 3, 0);
-  grid->AddView(sliderZoom, 4, 0);
-  grid->AddView(sliderFOV, 5, 0);
-  grid->AddView(sliderHeight, 6, 0);
-  grid->AddView(sliderAngleFactor, 7, 0);
-  grid->AddView(sliderPlayerIndicatorFont, 8, 0);
-  grid->AddView(sliderHudIndicatorFont, 9, 0);
-  grid->AddView(minimapPositionLabel, 10, 0);
-  grid->AddView(minimapPositionSelector, 11, 0);
-  grid->AddView(minimapSizeLabel, 12, 0);
-  grid->AddView(minimapSizeSelector, 13, 0);
-  grid->AddView(minimapOrientationLabel, 14, 0);
-  grid->AddView(minimapOrientationSelector, 15, 0);
+  constexpr float kColumnHeadingHeight = 3.0f;
+  Gui2Caption* cameraHeading = new Gui2Caption(
+      windowManager, "caption_camera", 0, 0, kCameraColumnWidth, kColumnHeadingHeight,
+      TR("camera_title"));
+  Gui2Caption* hudHeading = new Gui2Caption(windowManager, "caption_hud", 0, 0,
+                                            kCameraColumnWidth, kColumnHeadingHeight, TR("hud_title"));
 
-  Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back", 0, 0, 20, 3,
-                                         Localization::GetInstance().Translate("action_back"));
+  Gui2Caption* presetLabel =
+      new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("camera_preset"));
+  Gui2Caption* cameraLabel =
+      new Gui2Caption(windowManager, "caption_camera_camera", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("camera_perspective"));
+  Gui2Caption* minimapPositionLabel =
+      new Gui2Caption(windowManager, "caption_minimap_position", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("minimap_position"));
+  Gui2Caption* minimapSizeLabel =
+      new Gui2Caption(windowManager, "caption_minimap_size", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("minimap_size"));
+  Gui2Caption* minimapOrientationLabel =
+      new Gui2Caption(windowManager, "caption_minimap_orientation", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("minimap_orientation"));
+  Gui2Caption* minimapHighlightLabel =
+      new Gui2Caption(windowManager, "caption_minimap_highlight", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("minimap_highlight_active"));
+  // Heading labels for the two player-indicator font-size sliders, which live at the
+  // bottom of the HUD column (the sliders themselves carry a built-in value caption,
+  // so unlike the pulldown settings they do not need a separate selector row).
+  Gui2Caption* playerIndicatorLabel =
+      new Gui2Caption(windowManager, "caption_player_indicator", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("camera_player_indicator_font_size"));
+  Gui2Caption* hudIndicatorLabel =
+      new Gui2Caption(windowManager, "caption_hud_indicator", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("camera_hud_player_indicator_font_size"));
+
+  // The grid holds both columns, anchored at the panel's left inner edge (frame x=2)
+  // exactly as before, so narrowing the CAMERA column moves the HUD column left into
+  // the reclaimed space rather than shifting the whole layout right.
+  CameraMenuGrid* grid =
+      new CameraMenuGrid(windowManager, "camgrid", 2, 2, kCameraColumnWidth * 2 + 2, 70);
+
+  // Left column -- CAMERA (existing controls, original order, minus the two
+  // indicator-font sliders which moved to the HUD column).
+  grid->AddView(cameraHeading, 0, 0);
+  grid->AddView(presetLabel, 1, 0);
+  grid->AddView(presetSelector, 2, 0);
+  grid->AddView(cameraLabel, 3, 0);
+  grid->AddView(cameraSelector, 4, 0);
+  grid->AddView(sliderZoom, 5, 0);
+  grid->AddView(sliderFOV, 6, 0);
+  grid->AddView(sliderHeight, 7, 0);
+  grid->AddView(sliderAngleFactor, 8, 0);
+
+  // Right column -- HUD (the four minimap settings, then the two indicator-font
+  // sliders at the bottom).
+  grid->AddView(hudHeading, 0, 1);
+  grid->AddView(minimapPositionLabel, 1, 1);
+  grid->AddView(minimapPositionSelector, 2, 1);
+  grid->AddView(minimapSizeLabel, 3, 1);
+  grid->AddView(minimapSizeSelector, 4, 1);
+  grid->AddView(minimapOrientationLabel, 5, 1);
+  grid->AddView(minimapOrientationSelector, 6, 1);
+  grid->AddView(minimapHighlightLabel, 7, 1);
+  grid->AddView(minimapHighlightSelector, 8, 1);
+  grid->AddView(playerIndicatorLabel, 9, 1);
+  grid->AddView(sliderPlayerIndicatorFont, 10, 1);
+  grid->AddView(hudIndicatorLabel, 11, 1);
+  grid->AddView(sliderHudIndicatorFont, 12, 1);
+
+  // Back sits below the two-column grid as a separate, centred control so it belongs
+  // to neither column's vertical navigation. A grid cell cannot span both columns
+  // (AddView has no col-span), and a full-width cell would inflate a column, so Back
+  // is placed on the frame just under the grid, horizontally centred across the
+  // page. Its size (20x3), caption and click behaviour are unchanged. DOWN off the
+  // bottom of either column moves focus to it (CameraMenuGrid::SetBackButton); from
+  // Back, LEFT/RIGHT/UP bubble up to the page's spatial navigation, which moves focus
+  // back into the nearest column control, so Back is never a dead end.
+  Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back",
+                                          kBackButtonX, kBackButtonY, 20, 3,
+                                          Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
-  grid->AddView(backButton, 16, 0);
+  frame->AddView(backButton);
+  backButton->Show();
+
+  // Horizontal column switching: RIGHT from a CAMERA-column pulldown and LEFT from
+  // a HUD-column pulldown jump to the top entry of the opposite column (Camera
+  // Preset / Minimap Position), which are the aligned top selectors.
+  grid->SetColumnSwitchTargets(minimapPositionSelector, presetSelector);
+  grid->SetBackButton(backButton);
 
   frame->AddView(grid);
   grid->UpdateLayout(0.5);
@@ -214,8 +387,9 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     UpdateHudIndicatorFontValueText();
   }
 
-  // Load the three minimap presentation settings (defaults reproduce the
-  // historical minimap). Independent of the camera preset/perspective below.
+  // Load the four minimap presentation settings (defaults reproduce the
+  // historical minimap, with highlighting On). Independent of the camera
+  // preset/perspective below.
   {
     minimapPositionSelector->SetSelectedByName(std::string("minimap_position_") +
                                                MinimapPositionName(SanitizeMinimapPosition(
@@ -227,6 +401,10 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
         std::string("minimap_orientation_") +
         MinimapOrientationName(SanitizeMinimapOrientation(
             GetConfiguration()->Get(kMinimapOrientationKey, ""))));
+    minimapHighlightSelector->SetSelectedByName(
+        std::string("minimap_highlight_") +
+        MinimapHighlightModeName(SanitizeMinimapHighlightMode(
+            GetConfiguration()->Get(kMinimapHighlightActiveKey, ""))));
   }
 
   // Initialization priority (new users default to Broadcast Standard, but an
@@ -257,7 +435,11 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
 CameraPage::~CameraPage() {}
 
 void CameraPage::BuildPresetSelector() {
-  presetSelector = new Gui2Pulldown(windowManager, "cam_presetselector", 0, 0, 56, 3);
+  // Width matches the CAMERA column so this selector does not inflate the column
+  // (and its yellow selection background) beyond the actual control width. Text
+  // auto-shrinks to fit; the pulled-down popup keeps its own on-screen clamping.
+  presetSelector =
+      new Gui2Pulldown(windowManager, "cam_presetselector", 0, 0, kCameraColumnWidth, 3);
   for (const CameraPresetDef& preset : CameraPresets())
     presetSelector->AddEntry(TR(std::string("camera_preset_") + preset.localeKey), preset.name);
   presetSelector->sig_OnChange.connect(
@@ -265,7 +447,10 @@ void CameraPage::BuildPresetSelector() {
 }
 
 void CameraPage::BuildCameraSelector() {
-  cameraSelector = new Gui2Pulldown(windowManager, "cam_cameraselector", 0, 0, 56, 3);
+  // Same width as the preset selector: matches the CAMERA column so neither selector
+  // inflates the column width or its yellow selection background.
+  cameraSelector =
+      new Gui2Pulldown(windowManager, "cam_cameraselector", 0, 0, kCameraColumnWidth, 3);
   cameraSelector->AddEntry(TR("camera_perspective_broadcast"), "camera_perspective_broadcast");
   cameraSelector->AddEntry(TR("camera_perspective_vertical"), "camera_perspective_vertical");
   cameraSelector->AddEntry(TR("camera_perspective_player"), "camera_perspective_player");
@@ -426,7 +611,7 @@ void CameraPage::UpdatePlayerIndicatorFontValueText() {
                                           "%");
 }
 
-// The three minimap settings are independent of the camera preset/perspective
+// The four minimap settings are independent of the camera preset/perspective
 // and of each other, so each writes only its own key and pushes just that
 // change onto the live match (mid-match, no restart needed).
 void CameraPage::OnMinimapPositionChange() {
@@ -447,6 +632,14 @@ void CameraPage::OnMinimapOrientationChange() {
   const std::string& selected = minimapOrientationSelector->GetSelected();
   GetConfiguration()->Set(kMinimapOrientationKey,
                           selected.substr(strlen("minimap_orientation_")));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshMinimapSettings();
+}
+
+void CameraPage::OnMinimapHighlightChange() {
+  const std::string& selected = minimapHighlightSelector->GetSelected();
+  GetConfiguration()->Set(kMinimapHighlightActiveKey,
+                          selected.substr(strlen("minimap_highlight_")));
   if (Match* match = GetGameTask()->GetMatch())
     match->RefreshMinimapSettings();
 }

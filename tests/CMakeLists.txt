@@ -85,7 +85,9 @@ gtest_discover_tests(gameplayfootball_integration_tests
 add_executable(gameplayfootball_league_integration_tests
   integration/league_bootstrap_test.cpp
   base/camera_config_test.cpp
+  base/settings_persistence_test.cpp
   menu/minimap_settings_test.cpp
+  menu/minimap_player_highlight_test.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguecode.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguesetup.cpp
   ${PROJECT_SOURCE_DIR}/src/utils/database.cpp
@@ -103,6 +105,32 @@ target_link_libraries(gameplayfootball_league_integration_tests PRIVATE
   GTest::gtest_main
   SQLite::SQLite3
 )
+
+# The minimap player-highlight sprite-geometry tests decode the real sprite PNGs
+# with SDL2_image (the game's own image loader). Link SDL2 + SDL2_image and enable
+# those tests only when both are available to this target -- either as modern CMake
+# targets (GF_SDL2_*_TARGET, vcpkg/newer distros) or as the classic Find-module
+# variables (SDL2_*_LIBRARIES, older distros), matching how the game itself links
+# them. The selection-logic tests in the same file always compile and run.
+set(GF_MINIMAP_HIGHLIGHT_SDL2_LIBS "")
+if(GF_SDL2_TARGET)
+  list(APPEND GF_MINIMAP_HIGHLIGHT_SDL2_LIBS ${GF_SDL2_TARGET})
+elseif(SDL2_LIBRARIES)
+  list(APPEND GF_MINIMAP_HIGHLIGHT_SDL2_LIBS ${SDL2_LIBRARIES})
+endif()
+if(GF_SDL2_IMAGE_TARGET)
+  list(APPEND GF_MINIMAP_HIGHLIGHT_SDL2_LIBS ${GF_SDL2_IMAGE_TARGET})
+elseif(SDL2_IMAGE_LIBRARIES)
+  list(APPEND GF_MINIMAP_HIGHLIGHT_SDL2_LIBS ${SDL2_IMAGE_LIBRARIES})
+endif()
+if(GF_MINIMAP_HIGHLIGHT_SDL2_LIBS)
+  target_link_libraries(gameplayfootball_league_integration_tests PRIVATE
+    ${GF_MINIMAP_HIGHLIGHT_SDL2_LIBS}
+  )
+  target_compile_definitions(gameplayfootball_league_integration_tests PRIVATE
+    GF_MINIMAP_HIGHLIGHT_PNG_TESTS=1
+  )
+endif()
 
 gtest_discover_tests(gameplayfootball_league_integration_tests
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}

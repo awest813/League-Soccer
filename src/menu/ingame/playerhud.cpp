@@ -47,12 +47,6 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   }
 
   // Left Player Panel (Team 0)
-  roleCaption[0] = new Gui2Caption(windowManager, "hud_player0_role", 2.2f, 92.2f, 4.5f, 2.8f, "");
-  roleCaption[0]->SetColor(Vector3(200, 200, 200));
-  roleCaption[0]->SetOutlineColor(textOutlineColor);
-  this->AddView(roleCaption[0]);
-  roleCaption[0]->Show();
-
   playerNameCaption[0] =
       new Gui2Caption(windowManager, "hud_player0_name", 6.8f, 92.2f, 15.2f, 2.8f, "");
   playerNameCaption[0]->SetColor(textColor);
@@ -75,12 +69,6 @@ Gui2PlayerHUD::Gui2PlayerHUD(Gui2WindowManager* windowManager, Match* match)
   powerGaugeImage[0]->Hide();
 
   // Right Player Panel (Team 1)
-  roleCaption[1] = new Gui2Caption(windowManager, "hud_player1_role", 74.2f, 92.2f, 4.5f, 2.8f, "");
-  roleCaption[1]->SetColor(Vector3(200, 200, 200));
-  roleCaption[1]->SetOutlineColor(textOutlineColor);
-  this->AddView(roleCaption[1]);
-  roleCaption[1]->Show();
-
   playerNameCaption[1] =
       new Gui2Caption(windowManager, "hud_player1_name", 78.8f, 92.2f, 15.2f, 2.8f, "");
   playerNameCaption[1]->SetColor(textColor);
@@ -130,16 +118,14 @@ void Gui2PlayerHUD::ReloadIndicatorScale() {
   // OWN x (home ~6.8, away ~78.8) and y (92.2), read back from the caption, so
   // the away name is never moved into the home slot (a regression that made both
   // names overlap on the left). At 100% (scale 1.0) this restores the exact
-  // original geometry, so the default is unchanged. The caption box keeps its
-  // original bottom edge while its height grows upward; because the glyph is
-  // vertically centered inside the box, that alone would push the enlarged text
-  // up by half the growth. Nudge the box down by kIndicatorVerticalAlignment *
-  // the glyph-height growth (~35%, within the requested 30-40%) so the enlarged
-  // text stays roughly on the original baseline instead of floating above it.
+  // original geometry, so the default is unchanged. The enlarged glyph is nudged
+  // DOWN by CameraHudIndicatorVerticalAdjustment (35% of the glyph-height growth,
+  // applied to each caption's own stored y) so the bigger text stays aligned with
+  // the role/condition captions and the backing plate instead of floating up.
+  // The offset is ADDed because +y is downward in this coordinate system.
   for (int t = 0; t < 2; t++) {
     constexpr float kBaseWidth = 15.2f;
     constexpr float kBaseHeight = 2.8f;
-    constexpr float kIndicatorVerticalAlignment = 0.35f;
 
     float baseX = 0.0f;
     float baseY = 0.0f;
@@ -147,7 +133,8 @@ void Gui2PlayerHUD::ReloadIndicatorScale() {
 
     const float newHeight = kBaseHeight * scale;
     const float newWidth = kBaseWidth * scale;
-    const float newTop = baseY - kIndicatorVerticalAlignment * (newHeight - kBaseHeight);
+    const float newTop =
+        baseY + CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight);
     playerNameCaption[t]->SetPosition(baseX, newTop);
     playerNameCaption[t]->SetSize(newWidth, newHeight);
     playerNameCaption[t]->Redraw();
@@ -220,12 +207,6 @@ void Gui2PlayerHUD::Put() {
       if (name != lastPlayerName[t]) {
         playerNameCaption[t]->SetCaption(name);
         lastPlayerName[t] = name;
-      }
-
-      std::string role = "[" + pd->GetRoleName() + "]";
-      if (role != lastRole[t]) {
-        roleCaption[t]->SetCaption(role);
-        lastRole[t] = role;
       }
 
       std::string condSym = pd->GetConditionSymbol();

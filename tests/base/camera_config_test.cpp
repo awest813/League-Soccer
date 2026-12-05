@@ -185,6 +185,51 @@ TEST(CameraHudIndicatorConfig, ThreePositionsMapToSupportedValues) {
   EXPECT_EQ(CameraHudIndicatorScale(9), 2.0f);
 }
 
+// The enlarged bottom-corner HUD name captions must move the VISIBLE rendered glyph
+// down by exactly 20% of the glyph-height growth. Gui2Caption::Put centers the glyph
+// inside its box (dstRect.y = (boxH - textH)/2), so the visible displacement is the
+// box-top offset PLUS half the box growth (the box's own growth drops the centered
+// glyph by g/2). CameraHudIndicatorVerticalAdjustment returns the box-top offset that
+// makes the VISIBLE glyph move by the desired 0.20*growth; at 100% that is zero, so
+// the default geometry is unchanged. (+y is downward.)
+TEST(CameraHudIndicatorConfig, VerticalAdjustmentScalesWithGlyphGrowth) {
+  const float kBaseHeight = 2.8f;
+  for (int position = 0; position < 3; position++) {
+    const float scale = CameraHudIndicatorScale(position);
+    const float newHeight = kBaseHeight * scale;
+    const float growth = newHeight - kBaseHeight;
+    const float boxTopOffset = CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight);
+    // The box-top offset compensates for the box's own growth (g/2), so the VISIBLE
+    // glyph moves down by exactly 20% of the growth.
+    const float visibleGlyphDisplacement = boxTopOffset + 0.5f * growth;
+    EXPECT_FLOAT_EQ(visibleGlyphDisplacement, 0.20f * growth);
+    EXPECT_FLOAT_EQ(visibleGlyphDisplacement, 0.20f * kBaseHeight * (scale - 1.0f));
+  }
+  // Concrete visible-glyph displacements: 100% -> 0, 150% -> 0.100H, 200% -> 0.200H.
+  for (int position = 0; position < 3; position++) {
+    const float scale = CameraHudIndicatorScale(position);
+    const float growth = kBaseHeight * (scale - 1.0f);
+    const float visibleGlyphDisplacement =
+        CameraHudIndicatorVerticalAdjustment(kBaseHeight, kBaseHeight * scale) + 0.5f * growth;
+    EXPECT_FLOAT_EQ(visibleGlyphDisplacement, 0.20f * growth);
+  }
+}
+
+// Both the left and right HUD name captions are independent views, so each applies
+// the same visible-glyph correction to its OWN stored y (the formula depends only on
+// the caption's base/new height, never on x or a shared position).
+TEST(CameraHudIndicatorConfig, VerticalAdjustmentIndependentPerCaption) {
+  const float kBaseHeight = 2.8f;
+  const float newHeight = kBaseHeight * 2.0f;  // 200%
+  const float growth = newHeight - kBaseHeight;
+  const float homeVisible = CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
+  const float awayVisible = CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
+  // Same visible-glyph displacement for both slots, computed from height alone.
+  EXPECT_FLOAT_EQ(homeVisible, awayVisible);
+  EXPECT_FLOAT_EQ(homeVisible, 0.20f * growth);
+  EXPECT_FLOAT_EQ(homeVisible, 0.20f * kBaseHeight);
+}
+
 // With neither key stored, the HUD setting defaults to 100%.
 TEST(CameraHudIndicatorConfig, MissingKeysDefaultTo100Percent) {
   Properties config;

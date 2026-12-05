@@ -26,6 +26,7 @@ enum class e_CameraPreset {
   VerticalLow,
   FirstPersonLike,
   ThirdPersonLow,
+  ThirdPersonMedium,
   ThirdPersonHigh
 };
 
@@ -68,9 +69,11 @@ inline const std::vector<CameraPresetDef>& CameraPresets() {
       {e_CameraPreset::FirstPersonLike, "1st Person Like", "firstperson",
        e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f},
       {e_CameraPreset::ThirdPersonLow, "3rd Person Low", "thirdperson_low",
-       e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f},
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f},
+      {e_CameraPreset::ThirdPersonMedium, "3rd Person Medium", "thirdperson_medium",
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f},
       {e_CameraPreset::ThirdPersonHigh, "3rd Person High", "thirdperson_high",
-       e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f},
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f},
   };
   return presets;
 }
@@ -211,6 +214,32 @@ inline float CameraHudIndicatorScale(int position) {
 
 inline int CameraHudIndicatorPercent(int position) {
   return (int)std::lround(CameraHudIndicatorScale(position) * 100.0f);
+}
+
+// The bottom-corner HUD player-name captions grow in place when their font size is
+// raised. Gui2Caption::Put vertically CENTERS the rendered glyph inside the caption
+// box (dstRect.y = (boxH - textH) / 2), in a coordinate system where +y is DOWNWARD.
+// So the visible glyph's downward displacement is the sum of two effects:
+//   * the caption box top moving by `offset`, and
+//   * the box itself growing by g = (newH - baseH), which drops the centered glyph
+//     by g/2.
+//   visibleGlyphDisplacement = offset + g/2
+// We want the VISIBLE TEXT to move down by exactly 20% of the glyph-height growth:
+//   desired = 0.20 * g
+// Solving for the box-top offset:
+//   offset = 0.20*g - g/2 = (0.20 - 0.5)*g = -0.30*g
+// The returned value is that box-top offset to ADD to the caption's stored top y. It
+// is NEGATIVE (up) because the box's own growth already carries the centered glyph
+// down by half the growth; a full +0.20*g offset would overshoot to 0.70*g.
+// Resulting visible-glyph displacement:
+//   100% -> g = 0    -> 0            (geometry unchanged)
+//   150% -> g = 0.5H -> 0.100H downward
+//   200% -> g = 1.0H -> 0.200H downward
+inline float CameraHudIndicatorVerticalAdjustment(float baseHeight, float newHeight) {
+  const float kDesiredGlyphDisplacement = 0.20f;
+  const float growth = newHeight - baseHeight;
+  const float centeringContribution = 0.5f * growth;  // box growth drops centered glyph by g/2
+  return kDesiredGlyphDisplacement * growth - centeringContribution;
 }
 
 inline int CameraHudIndicatorPositionFromPercent(float percent) {
