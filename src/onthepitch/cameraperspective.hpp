@@ -52,6 +52,49 @@ inline e_CameraPerspective SanitizeCameraPerspective(int value) {
   return e_CameraPerspective_Broadcast;
 }
 
+// --- human-player opacity (Player camera) -----------------------------------
+
+// Default reproduces the historical fully-opaque appearance, so the setting is
+// inert unless the user opts in.
+const int _default_HumanPlayerOpacity = 100;
+
+// Stable configuration key for the human-player opacity percentage.
+inline const char* const kHumanPlayerOpacityKey = "human_player_opacity";
+
+// The setting is a discrete five-step pulldown (0/25/50/75/100 %). Any other
+// stored value (missing, corrupt, or a stale continuous value) falls back to
+// fully opaque so existing configurations are never altered.
+inline int SanitizeHumanPlayerOpacity(int value) {
+  switch (value) {
+    case 0:
+    case 25:
+    case 50:
+    case 75:
+    case 100:
+      return value;
+    default:
+      return _default_HumanPlayerOpacity;
+  }
+}
+
+// Resolve the render alpha for a player body from the active camera
+// perspective, whether that player is the one the Player camera follows, and
+// the configured opacity percentage.
+//
+// The transparency is deliberately restricted to the single human-controlled
+// player the Player camera is following: every other player, and the followed
+// player under Broadcast/Vertical, stays fully opaque (alpha 1). The percentage
+// is sanitized so a corrupt stored value can never make the followed player
+// vanish or misbehave. At 100% this returns exactly 1 so the opaque render path
+// is used and rendering is identical to the pre-feature behaviour.
+inline float ResolveHumanPlayerOpacityAlpha(e_CameraPerspective perspective,
+                                            bool isPlayerCameraTarget, int opacityPercent) {
+  if (perspective != e_CameraPerspective_Player) return 1.0f;
+  if (!isPlayerCameraTarget) return 1.0f;
+  int percent = SanitizeHumanPlayerOpacity(opacityPercent);
+  return static_cast<float>(percent) / 100.0f;
+}
+
 // --- Player camera math -----------------------------------------------------
 // The gameplay camera rig's local +Y is its forward and it yaws about world +Z,
 // so a yaw of `a` aims the forward at (-sin a, cos a). To look along a unit

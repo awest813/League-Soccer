@@ -11,6 +11,12 @@ struct ViewBuffer {
   std::deque<VertexBufferQueueEntry> visibleGeometry;
   std::deque<LightQueueEntry> visibleLights;
   std::deque<VertexBufferQueueEntry> skyboxes;
+  // Geometry routed out of the opaque deferred pass because its scene opacity
+  // is below 1. Rendered in a separate forward alpha-blended pass after the
+  // postprocess phase so it composites over the background. Populated by
+  // GraphicsCamera::EnqueueView; usually empty (only the followed player under
+  // the Player camera with opacity < 100%).
+  std::deque<VertexBufferQueueEntry> transparentGeometry;
 
   Matrix4 cameraMatrix;
   float cameraFOV;

@@ -110,15 +110,25 @@ void GraphicsCamera_CameraInterpreter::EnqueueView(
 
     (*visibleGeometryIter)->LockSubject();
 
-    // add buffers to visible geometry queue
-    interpreter->GetVertexBufferQueue(buffer->visibleGeometry);
+    // Per-object opacity routes the object: fully opaque geometry takes the
+    // normal deferred path, translucent geometry (0 < alpha < 1) is diverted to
+    // the forward blended pass, and fully transparent geometry is skipped. The
+    // default (alpha 1) is untouched, so ordinary rendering is unchanged.
+    const float alpha = (*visibleGeometryIter)->GetOpacity();
+    if (alpha > 0.001f) {
+      std::deque<VertexBufferQueueEntry>& targetQueue =
+          (alpha < 0.999f) ? buffer->transparentGeometry : buffer->visibleGeometry;
+
+      // add buffers to the chosen geometry queue
+      interpreter->GetVertexBufferQueue(targetQueue);
+
+      std::deque<VertexBufferQueueEntry>::iterator visibleGeometryBufferIter = targetQueue.end();
+      visibleGeometryBufferIter--;
+      (*visibleGeometryBufferIter).aabb = (*visibleGeometryIter)->GetAABB();
+      (*visibleGeometryBufferIter).alpha = alpha;
+    }
 
     (*visibleGeometryIter)->UnlockSubject();
-
-    std::deque<VertexBufferQueueEntry>::iterator visibleGeometryBufferIter =
-        buffer->visibleGeometry.end();
-    visibleGeometryBufferIter--;
-    (*visibleGeometryBufferIter).aabb = (*visibleGeometryIter)->GetAABB();
 
     visibleGeometryIter++;
   }

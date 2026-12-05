@@ -70,19 +70,21 @@ TEST(MenuGridLayout, CameraAndHudTwoColumnsFitThePanel) {
       {27, 6, 27, 3},  // fov slider        / minimap orientation selector
       {27, 6, 27, 2},  // height slider     / minimap highlight label
       {27, 6, 27, 3},  // angle slider      / minimap highlight selector
-      {0, 0, 27, 2},   // (camera column ended) / player indicator font label
+      {0, 0, 27, 2},   // (camera column ended) / human player opacity label
+      {0, 0, 27, 3},   //                         human player opacity selector
+      {0, 0, 27, 2},   //                         player indicator font label
       {0, 0, 27, 6},   //                         player indicator font slider
       {0, 0, 27, 2},   //                         hud indicator font label
       {0, 0, 27, 6},   //                         hud indicator font slider
   };
   std::vector<GridLayoutCell> cells;
-  for (int r = 0; r < 13; ++r) {
+  for (int r = 0; r < 15; ++r) {
     if (rows[r].leftW > 0)
       cells.push_back({r, 0, rows[r].leftW, rows[r].leftH});
     if (rows[r].rightW > 0)
       cells.push_back({r, 1, rows[r].rightW, rows[r].rightH});
   }
-  const auto layout = CalculateGridLayout(cells, 13, 2, 0, 13, .5f, .5f, .5f, .5f);
+  const auto layout = CalculateGridLayout(cells, 15, 2, 0, 15, .5f, .5f, .5f, .5f);
 
   // The width of each column is the widest cell it holds (CalculateGridLayout), and
   // the HUD column starts right after the CAMERA column's cell plus the grid margin.
@@ -119,11 +121,11 @@ TEST(MenuGridLayout, CameraBackButtonIsCentred) {
 }
 
 // Back must sit a clear row below the final HUD setting (the HUD Player Indicator
-// Font Size slider) so the two never overlap. The grid content spans frame y 2..68
-// (13 rows totalling 66 plus the grid's 2-unit top offset), and its last row -- the
-// HUD indicator-font slider -- occupies frame y 61.5..67.5. Back (frame y=70, height
-// 3 -> 70..73) is one ~4-unit menu-row pitch below that slider's bottom edge, so it
-// clears the slider and its selection area, and stays inside the 90-tall frame
+// Font Size slider) so the two never overlap. The grid content spans frame y 2..75
+// (15 HUD rows totalling 73 plus the grid's 2-unit top offset), and its last row --
+// the HUD indicator-font slider -- occupies frame y 68.5..74.5. Back (frame y=76,
+// height 3 -> 76..79) is one ~4-unit menu-row pitch below that slider's bottom edge,
+// so it clears the slider and its selection area, and stays inside the 90-tall frame
 // (frame y 5..95 -> local 0..90).
 TEST(MenuGridLayout, CameraBackButtonClearsFinalHudSetting) {
   struct Row {
@@ -131,16 +133,16 @@ TEST(MenuGridLayout, CameraBackButtonClearsFinalHudSetting) {
   };
   const Row rows[] = {
       {3, 3}, {2, 2}, {3, 3}, {2, 2}, {3, 3}, {6, 2}, {6, 3},
-      {6, 2}, {6, 3}, {0, 2}, {0, 6}, {0, 2}, {0, 6},
+      {6, 2}, {6, 3}, {0, 2}, {0, 3}, {0, 2}, {0, 6}, {0, 2}, {0, 6},
   };
   std::vector<GridLayoutCell> cells;
-  for (int r = 0; r < 13; ++r) {
+  for (int r = 0; r < 15; ++r) {
     if (rows[r].leftH > 0)
       cells.push_back({r, 0, 27.0f, rows[r].leftH});
     if (rows[r].rightH > 0)
       cells.push_back({r, 1, 27.0f, rows[r].rightH});
   }
-  const auto layout = CalculateGridLayout(cells, 13, 2, 0, 13, .5f, .5f, .5f, .5f);
+  const auto layout = CalculateGridLayout(cells, 15, 2, 0, 15, .5f, .5f, .5f, .5f);
 
   const float gridTop = 2.0f;  // the grid's frame-relative y
   const float gridBottom = gridTop + layout.height;
@@ -148,7 +150,7 @@ TEST(MenuGridLayout, CameraBackButtonClearsFinalHudSetting) {
   // coordinates is gridTop + the accumulated height up to and including that row.
   const float finalHudBottom = gridTop + layout.height - 0.5f;  // minus bottom margin
 
-  const float backY = 70.0f;
+  const float backY = 76.0f;
   const float backHeight = 3.0f;
   // Back starts below the final HUD slider's bottom edge (no overlap).
   EXPECT_GE(backY, finalHudBottom);

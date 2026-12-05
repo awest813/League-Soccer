@@ -34,6 +34,11 @@ enum class e_CameraPreset {
 // which pins no camera and changes no slider).
 const float kCameraPresetKeepValue = -1.0f;
 
+// Sentinel meaning "leave the Human Player Opacity setting at its current value"
+// (used by Custom, which pins no opacity). Every other preset pins a concrete
+// percentage so selecting it always yields a known player-body opacity.
+const int kCameraPresetKeepOpacity = -1;
+
 struct CameraPresetDef {
   e_CameraPreset id;
   const char* name;       // stable, non-localized identifier used for persistence
@@ -43,6 +48,9 @@ struct CameraPresetDef {
   float fov;
   float height;
   float angleFactor;  // Angle / Aim / Look-ahead, depending on the perspective
+  // Human Player Opacity percentage (one of the pulldown's discrete steps) this
+  // preset applies, or kCameraPresetKeepOpacity to leave the current value alone.
+  int humanPlayerOpacity;
 };
 
 // Menu order matches the enum above: Custom first (the default selection), then
@@ -53,27 +61,27 @@ inline const std::vector<CameraPresetDef>& CameraPresets() {
   static const std::vector<CameraPresetDef> presets = {
       {e_CameraPreset::Custom, "Custom", "custom", e_CameraPerspective_Broadcast,
        kCameraPresetKeepValue, kCameraPresetKeepValue, kCameraPresetKeepValue,
-       kCameraPresetKeepValue},
+       kCameraPresetKeepValue, kCameraPresetKeepOpacity},
       {e_CameraPreset::BroadcastStandard, "Broadcast Standard", "broadcast_standard",
-       e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f},
+       e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 100},
       {e_CameraPreset::BroadcastWidescreen, "Broadcast Widescreen", "broadcast_widescreen",
-       e_CameraPerspective_Broadcast, 0.60f, 0.20f, 0.50f, 0.10f},
+       e_CameraPerspective_Broadcast, 0.60f, 0.20f, 0.50f, 0.10f, 100},
       {e_CameraPreset::BroadcastUltrawide, "Broadcast Ultrawide", "broadcast_ultrawide",
-       e_CameraPerspective_Broadcast, 0.70f, 0.15f, 0.60f, 0.20f},
+       e_CameraPerspective_Broadcast, 0.70f, 0.15f, 0.60f, 0.20f, 100},
       {e_CameraPreset::VerticalHigh, "Vertical High", "vertical_high", e_CameraPerspective_Vertical,
-       0.86f, 0.14f, 0.86f, 0.70f},
+       0.86f, 0.14f, 0.86f, 0.70f, 100},
       {e_CameraPreset::VerticalMedium, "Vertical Medium", "vertical_medium",
-       e_CameraPerspective_Vertical, 0.86f, 0.44f, 0.18f, 0.88f},
+       e_CameraPerspective_Vertical, 0.86f, 0.44f, 0.18f, 0.88f, 100},
       {e_CameraPreset::VerticalLow, "Vertical Low", "vertical_low", e_CameraPerspective_Vertical,
-       0.86f, 0.66f, 0.14f, 0.90f},
+       0.86f, 0.66f, 0.14f, 0.90f, 100},
       {e_CameraPreset::FirstPersonLike, "1st Person Like", "firstperson",
-       e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f},
+       e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f, 25},
       {e_CameraPreset::ThirdPersonLow, "3rd Person Low", "thirdperson_low",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f},
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f, 100},
       {e_CameraPreset::ThirdPersonMedium, "3rd Person Medium", "thirdperson_medium",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f},
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f, 100},
       {e_CameraPreset::ThirdPersonHigh, "3rd Person High", "thirdperson_high",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f},
+        e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f, 100},
   };
   return presets;
 }
@@ -86,6 +94,12 @@ inline const CameraPresetDef& GetCameraPreset(e_CameraPreset id) {
 // quantizes to 51 steps, so every preset value lands on a step).
 inline bool CameraPresetDefinesValue(float value) {
   return value != kCameraPresetKeepValue;
+}
+
+// A preset either pins a concrete Human Player Opacity percentage or leaves the
+// current one alone (Custom). Mirrors CameraPresetDefinesValue for the opacity.
+inline bool CameraPresetDefinesOpacity(int value) {
+  return value != kCameraPresetKeepOpacity;
 }
 
 // The Custom preset never pins a perspective; its camera is whatever the user
@@ -154,20 +168,23 @@ inline e_CameraPreset ResolveInitialCameraPreset(bool hasSavedCameraConfig, bool
   return MatchCameraPreset(perspective, zoom, fov, height, angleFactor);
 }
 
-// The mutable camera-menu state a preset acts on: the selected perspective and
-// the four slider positions. Kept separate from the widgets so the preset rules
-// can be reasoned about (and tested) without the GUI.
+// The mutable camera-menu state a preset acts on: the selected perspective, the
+// four slider positions, and the Human Player Opacity percentage. Kept separate
+// from the widgets so the preset rules can be reasoned about (and tested) without
+// the GUI.
 struct CameraMenuState {
   e_CameraPerspective perspective;
   float zoom;
   float fov;
   float height;
   float angleFactor;
+  int humanPlayerOpacity = _default_HumanPlayerOpacity;
 };
 
-// Applies a preset to the menu state. Fixed-value presets select their camera
-// and overwrite every slider. Custom keeps the current sliders and pins no
-// camera at all (whatever the user chose stays).
+// Applies a preset to the menu state. Fixed-value presets select their camera,
+// overwrite every slider, and pin their Human Player Opacity. Custom keeps the
+// current sliders and opacity and pins no camera at all (whatever the user chose
+// stays).
 inline void ApplyCameraPreset(e_CameraPreset id, CameraMenuState& state) {
   const CameraPresetDef& preset = GetCameraPreset(id);
   if (CameraPresetPinsPerspective(id))
@@ -180,6 +197,8 @@ inline void ApplyCameraPreset(e_CameraPreset id, CameraMenuState& state) {
     state.height = preset.height;
   if (CameraPresetDefinesValue(preset.angleFactor))
     state.angleFactor = preset.angleFactor;
+  if (CameraPresetDefinesOpacity(preset.humanPlayerOpacity))
+    state.humanPlayerOpacity = preset.humanPlayerOpacity;
 }
 
 // Presets are starting configurations, not locked ones: selecting a preset

@@ -253,6 +253,13 @@ public:
 
   void SetKit(boost::intrusive_ptr<Resource<Surface>> newKit);
 
+  // Set the render opacity of this player's visible body (fullbody mesh + hair)
+  // in [0,1]. Used to fade the human-controlled player followed by the Player
+  // camera so it does not obstruct the pitch; every other player stays at 1
+  // (the opaque deferred path). Safe to call every frame: it only writes a float
+  // on this player's OWN per-instance geometry, never a shared texture/material.
+  void SetBodyOpacity(float opacity);
+
   virtual void ResetSituation(const Vector3& focusPos);
 
 protected:

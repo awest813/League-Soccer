@@ -240,6 +240,8 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
       GetConfiguration()->GetReal("camera_anglefactor", _default_CameraAngleFactor);
   cameraPerspective = SanitizeCameraPerspective(
       GetConfiguration()->GetInt("camera_perspective", _default_CameraPerspective));
+  humanPlayerOpacityPercent = SanitizeHumanPlayerOpacity(
+      GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
 
   autoUpdateIngameCamera = true;
 
@@ -1010,6 +1012,35 @@ void Match::RefreshMinimapSettings() {
                          ResolveMinimapOrientation(), ResolveMinimapHighlightMode());
 }
 
+void Match::RefreshHumanPlayerOpacity() {
+  humanPlayerOpacityPercent = SanitizeHumanPlayerOpacity(
+      GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
+}
+
+void Match::UpdateHumanPlayerOpacity() {
+  // Resolve the followed player fresh every frame (never cache the pointer).
+  Player* target =
+      (cameraPerspective == e_CameraPerspective_Player) ? GetPlayerCameraTarget() : nullptr;
+  float targetAlpha =
+      ResolveHumanPlayerOpacityAlpha(cameraPerspective, target != nullptr, humanPlayerOpacityPercent);
+
+  // Apply the fade to the followed player and explicitly restore everyone else to
+  // full opacity. Iterating (rather than only touching the followed player) is
+  // what guarantees a previously-followed player is never left transparent after
+  // a switch, and that CPU players / other human players stay fully opaque. The
+  // cost is one float write per player per frame.
+  for (int t = 0; t < 2; t++) {
+    Team* team = GetTeam(t);
+    if (!team) continue;
+    for (const std::unique_ptr<Player>& player : team->GetAllPlayers()) {
+      if (!player) continue;
+      Humanoid* humanoid = player->CastHumanoid();
+      if (!humanoid) continue;
+      humanoid->SetBodyOpacity(player.get() == target ? targetAlpha : 1.0f);
+    }
+  }
+}
+
 void Match::RefreshPlayerIndicatorScale() {
   for (int t = 0; t < 2; t++) {
     Team* team = GetTeam(t);
@@ -1100,6 +1131,11 @@ void Match::ResetPlayerCamera() {
 }
 
 void Match::UpdateIngameCamera() {
+  // Keep the followed human-controlled player's body opacity in sync (a no-op
+  // outside the Player perspective and when the setting is 100%). Runs before the
+  // per-perspective branches so the fade state is correct in every mode.
+  UpdateHumanPlayerOpacity();
+
   // camera
 
   float fov;

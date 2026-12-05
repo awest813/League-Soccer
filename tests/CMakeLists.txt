@@ -86,6 +86,7 @@ add_executable(gameplayfootball_league_integration_tests
   integration/league_bootstrap_test.cpp
   base/camera_config_test.cpp
   base/settings_persistence_test.cpp
+  base/human_player_opacity_test.cpp
   menu/minimap_settings_test.cpp
   menu/minimap_player_highlight_test.cpp
   ${PROJECT_SOURCE_DIR}/src/league/leaguecode.cpp

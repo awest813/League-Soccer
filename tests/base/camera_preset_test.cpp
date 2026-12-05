@@ -431,4 +431,94 @@ TEST(CameraPresets, ThirdPersonPresetsAreLowMediumHigh) {
   EXPECT_LT(mediumHeight, highHeight);
 }
 
+// --- Human Player Opacity in the preset table -------------------------------
+
+// Every named preset pins a concrete opacity: 1st Person dims the followed player
+// to 25% (so the body does not obstruct the pitch from that close view); every
+// other named preset restores full opacity. Custom is the only keep-value preset.
+TEST(CameraPresetsOpacity, EveryNamedPresetPinsAKnownOpacity) {
+  for (const CameraPresetDef& preset : CameraPresets()) {
+    if (preset.id == e_CameraPreset::Custom) {
+      EXPECT_FALSE(CameraPresetDefinesOpacity(preset.humanPlayerOpacity)) << preset.name;
+      EXPECT_EQ(preset.humanPlayerOpacity, kCameraPresetKeepOpacity) << preset.name;
+      continue;
+    }
+    ASSERT_TRUE(CameraPresetDefinesOpacity(preset.humanPlayerOpacity)) << preset.name;
+    if (preset.id == e_CameraPreset::FirstPersonLike)
+      EXPECT_EQ(preset.humanPlayerOpacity, 25) << preset.name;
+    else
+      EXPECT_EQ(preset.humanPlayerOpacity, 100) << preset.name;
+  }
+}
+
+// Selecting 1st Person applies 25% opacity to the menu state (the value the
+// rendering system later reads).
+TEST(CameraPresetsOpacity, FirstPersonApplies25Percent) {
+  CameraMenuState state{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 100};
+  ApplyCameraPreset(e_CameraPreset::FirstPersonLike, state);
+  EXPECT_EQ(state.humanPlayerOpacity, 25);
+  EXPECT_EQ(state.perspective, e_CameraPerspective_Player);
+}
+
+// Every other named preset applies 100% opacity, overwriting whatever was set.
+TEST(CameraPresetsOpacity, OtherNamedPresetsApply100Percent) {
+  for (const CameraPresetDef& preset : CameraPresets()) {
+    if (preset.id == e_CameraPreset::Custom) continue;
+    if (preset.id == e_CameraPreset::FirstPersonLike) continue;
+    // Start from a dimmed state to prove the preset restores full opacity.
+    CameraMenuState state{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 25};
+    ApplyCameraPreset(preset.id, state);
+    EXPECT_EQ(state.humanPlayerOpacity, 100) << preset.name;
+  }
+}
+
+// Selecting Custom preserves the current opacity; nothing is reset.
+TEST(CameraPresetsOpacity, CustomPreservesCurrentOpacity) {
+  CameraMenuState state{e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f, 25};
+  ApplyCameraPreset(e_CameraPreset::FirstPersonLike, state);
+  ASSERT_EQ(state.humanPlayerOpacity, 25);
+  ApplyCameraPreset(e_CameraPreset::Custom, state);
+  EXPECT_EQ(state.humanPlayerOpacity, 25);
+  EXPECT_EQ(state.perspective, e_CameraPerspective_Player);
+
+  // A different starting opacity is preserved just the same.
+  CameraMenuState other{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 50};
+  ApplyCameraPreset(e_CameraPreset::Custom, other);
+  EXPECT_EQ(other.humanPlayerOpacity, 50);
+}
+
+// Presets are starting configurations, not locked ones: after applying any preset
+// the opacity stays manually adjustable, and a hand change is never snapped back.
+TEST(CameraPresetsOpacity, ManualOpacityChangeAfterPresetIsKept) {
+  for (const CameraPresetDef& preset : CameraPresets()) {
+    CameraMenuState state{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 100};
+    ApplyCameraPreset(preset.id, state);
+    // The user picks a different step by hand; it stays where they left it.
+    state.humanPlayerOpacity = 0;
+    EXPECT_EQ(state.humanPlayerOpacity, 0) << preset.name;
+    // Re-selecting the same preset re-applies its pinned value.
+    ApplyCameraPreset(preset.id, state);
+    if (preset.id == e_CameraPreset::Custom)
+      EXPECT_EQ(state.humanPlayerOpacity, 0) << preset.name;
+    else if (preset.id == e_CameraPreset::FirstPersonLike)
+      EXPECT_EQ(state.humanPlayerOpacity, 25) << preset.name;
+    else
+      EXPECT_EQ(state.humanPlayerOpacity, 100) << preset.name;
+  }
+}
+
+// Adding opacity to the preset table must not disturb the camera values or the
+// opacity-independent state a preset leaves alone.
+TEST(CameraPresetsOpacity, OpacityFieldDoesNotAlterCameraValues) {
+  // A fixed preset still applies its full camera bundle exactly as before.
+  CameraMenuState state{e_CameraPerspective_Broadcast, 0.10f, 0.90f, 0.50f, 0.00f, 100};
+  ApplyCameraPreset(e_CameraPreset::VerticalMedium, state);
+  EXPECT_EQ(state.perspective, e_CameraPerspective_Vertical);
+  EXPECT_FLOAT_EQ(state.zoom, 0.86f);
+  EXPECT_FLOAT_EQ(state.fov, 0.44f);
+  EXPECT_FLOAT_EQ(state.height, 0.18f);
+  EXPECT_FLOAT_EQ(state.angleFactor, 0.88f);
+  EXPECT_EQ(state.humanPlayerOpacity, 100);
+}
+
 }  // namespace

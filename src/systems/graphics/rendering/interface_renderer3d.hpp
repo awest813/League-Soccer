@@ -43,6 +43,10 @@ struct VertexBufferQueueEntry {
   AABB aabb;
   Vector3 position;
   Quaternion rotation;
+  // Per-object render opacity in [0,1], copied from the scene Geometry when the
+  // view is enqueued. Only used by the forward transparent pass; the opaque
+  // deferred path ignores it (its entries always carry 1).
+  float alpha = 1.0f;
   // todo: think about this: int id_cache; // for quick access - getting resource's id needs
   // mutexing and all
 };
@@ -93,7 +97,12 @@ enum e_CullingMode { e_CullingMode_Off, e_CullingMode_Front, e_CullingMode_Back 
 
 enum e_BlendingMode { e_BlendingMode_Off, e_BlendingMode_On };
 
-enum e_BlendingFunction { e_BlendingFunction_Zero, e_BlendingFunction_One };
+enum e_BlendingFunction {
+  e_BlendingFunction_Zero,
+  e_BlendingFunction_One,
+  e_BlendingFunction_SrcAlpha,
+  e_BlendingFunction_OneMinusSrcAlpha
+};
 
 enum e_DepthFunction {
   e_DepthFunction_Never,

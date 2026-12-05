@@ -23,12 +23,13 @@ constexpr float kCameraColumnWidth = 27.0f;
 // rather than inside it (a grid cell cannot span both columns). It is centred across
 // the overall page width: the panel is 80 wide, so a 20-wide button at frame x=30
 // spans 30..50 and is centred on the panel's centre (40). The vertical position
-// clears the bottom of the grid's content: the grid spans frame y 2..68, its final
-// HUD slider occupies y 61.5..67.5, so Back at y=70 (one ~4-unit menu-row pitch
-// lower than the old 66, which overlapped that slider) leaves a clear gap and stays
-// inside the 90-tall frame.
+// clears the bottom of the grid's content: the grid spans frame y 2..75 (15 HUD rows
+// after adding the Human Player Opacity label + selector), its final HUD slider
+// occupies y 68.5..74.5, so Back at y=76 (one ~4-unit menu-row pitch below the old
+// 70, which overlapped that slider) leaves a clear gap and stays inside the 90-tall
+// frame.
 constexpr float kBackButtonX = 30.0f;
-constexpr float kBackButtonY = 70.0f;
+constexpr float kBackButtonY = 76.0f;
 
 const char* PerspectiveLocaleKey(e_CameraPerspective perspective) {
   switch (perspective) {
@@ -239,6 +240,20 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
                                      "minimap_highlight_on_except_cpu");
   minimapHighlightSelector->sig_OnChange.connect([this](...) { OnMinimapHighlightChange(); });
 
+  // Human Player Opacity: how opaque the followed human-controlled player's body
+  // is when the Player camera is active, to keep it from obstructing the pitch in
+  // a close third-person / first-person-like view. Five discrete steps; 100%
+  // (the default) reproduces the normal fully-opaque appearance. Independent of
+  // the camera preset/perspective and of the minimap settings.
+  humanPlayerOpacitySelector = new Gui2Pulldown(
+      windowManager, "cam_humanplayeropacityselector", 0, 0, kCameraColumnWidth, 3);
+  humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_100"), "100");
+  humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_75"), "75");
+  humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_50"), "50");
+  humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_25"), "25");
+  humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_0"), "0");
+  humanPlayerOpacitySelector->sig_OnChange.connect([this](...) { OnHumanPlayerOpacityChange(); });
+
   BuildPresetSelector();
   BuildCameraSelector();
   // The Preset popup holds all eleven entries (Custom, three Broadcast, three
@@ -286,6 +301,9 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   Gui2Caption* minimapHighlightLabel =
       new Gui2Caption(windowManager, "caption_minimap_highlight", 0, 0, kCameraColumnWidth,
                       kCameraHeadingHeight, uppercaseLabel("minimap_highlight_active"));
+  Gui2Caption* humanPlayerOpacityLabel = new Gui2Caption(
+      windowManager, "caption_human_player_opacity", 0, 0, kCameraColumnWidth,
+      kCameraHeadingHeight, uppercaseLabel("human_player_opacity"));
   // Heading labels for the two player-indicator font-size sliders, which live at the
   // bottom of the HUD column (the sliders themselves carry a built-in value caption,
   // so unlike the pulldown settings they do not need a separate selector row).
@@ -325,10 +343,12 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   grid->AddView(minimapOrientationSelector, 6, 1);
   grid->AddView(minimapHighlightLabel, 7, 1);
   grid->AddView(minimapHighlightSelector, 8, 1);
-  grid->AddView(playerIndicatorLabel, 9, 1);
-  grid->AddView(sliderPlayerIndicatorFont, 10, 1);
-  grid->AddView(hudIndicatorLabel, 11, 1);
-  grid->AddView(sliderHudIndicatorFont, 12, 1);
+  grid->AddView(humanPlayerOpacityLabel, 9, 1);
+  grid->AddView(humanPlayerOpacitySelector, 10, 1);
+  grid->AddView(playerIndicatorLabel, 11, 1);
+  grid->AddView(sliderPlayerIndicatorFont, 12, 1);
+  grid->AddView(hudIndicatorLabel, 13, 1);
+  grid->AddView(sliderHudIndicatorFont, 14, 1);
 
   // Back sits below the two-column grid as a separate, centred control so it belongs
   // to neither column's vertical navigation. A grid cell cannot span both columns
@@ -405,6 +425,11 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
         std::string("minimap_highlight_") +
         MinimapHighlightModeName(SanitizeMinimapHighlightMode(
             GetConfiguration()->Get(kMinimapHighlightActiveKey, ""))));
+
+    // Human Player Opacity (default 100% = fully opaque, the historical look).
+    const int storedOpacity = SanitizeHumanPlayerOpacity(
+        GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
+    humanPlayerOpacitySelector->SetSelectedByName(int_to_str(storedOpacity));
   }
 
   // Initialization priority (new users default to Broadcast Standard, but an
@@ -485,6 +510,17 @@ void CameraPage::SelectPreset(e_CameraPreset preset) {
     sliderHeight->SetValue(def.height);
   if (CameraPresetDefinesValue(def.angleFactor))
     sliderAngleFactor->SetValue(def.angleFactor);
+
+  // Human Player Opacity: every named preset pins a percentage (1st Person dims the
+  // followed player so it does not obstruct the pitch), while Custom leaves the
+  // current value alone. Applying it updates the config, the pulldown display, and
+  // the live match immediately, exactly as a manual selection would.
+  if (CameraPresetDefinesOpacity(def.humanPlayerOpacity)) {
+    GetConfiguration()->SetInt(kHumanPlayerOpacityKey, def.humanPlayerOpacity);
+    humanPlayerOpacitySelector->SetSelectedByName(int_to_str(def.humanPlayerOpacity));
+    if (Match* match = GetGameTask()->GetMatch())
+      match->RefreshHumanPlayerOpacity();
+  }
 
   UpdateCamera();
   applyingPreset = false;
@@ -642,6 +678,16 @@ void CameraPage::OnMinimapHighlightChange() {
                           selected.substr(strlen("minimap_highlight_")));
   if (Match* match = GetGameTask()->GetMatch())
     match->RefreshMinimapSettings();
+}
+
+void CameraPage::OnHumanPlayerOpacityChange() {
+  // The pulldown entries are named by their percentage, so the selection is the
+  // stored value directly. Write it and push the new opacity onto the live match
+  // immediately (mid-match, no restart needed).
+  const std::string& selected = humanPlayerOpacitySelector->GetSelected();
+  GetConfiguration()->SetInt(kHumanPlayerOpacityKey, std::atoi(selected.c_str()));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshHumanPlayerOpacity();
 }
 
 void CameraPage::ApplyCameraToMatch(e_CameraPerspective perspective, float zoom, float height,

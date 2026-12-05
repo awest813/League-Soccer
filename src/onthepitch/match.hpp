@@ -226,6 +226,9 @@ public:
   // Re-applies the persisted minimap position/size/orientation to the minimap
   // (used by the camera settings page on change, mid-match).
   void RefreshMinimapSettings();
+  // Re-reads the human-player opacity percentage from the configuration (used by
+  // the camera settings page on change, mid-match; no restart needed).
+  void RefreshHumanPlayerOpacity();
 
   e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
   void SetCameraPerspective(e_CameraPerspective perspective) {
@@ -244,6 +247,12 @@ public:
   Vector3 CameraRelativeDirection(const Vector3& deviceDir) const;
 
   void UpdateIngameCamera();
+
+  // Per-frame: apply the configured opacity to the human-controlled player the
+  // Player camera follows, and restore full opacity on anyone else. No-op for
+  // other perspectives and when the setting is 100% (alpha 1 keeps the opaque
+  // deferred path, so rendering is unchanged).
+  void UpdateHumanPlayerOpacity();
 
   // --- Player (third-person follow) camera ----------------------------------
   // Resolves the locally controlled player (human gamer 0 of teams[0]) fresh
@@ -373,6 +382,11 @@ protected:
   float cameraUserFOV;
   float cameraUserAngleFactor;
   e_CameraPerspective cameraPerspective;
+
+  // Human-player opacity setting (percentage 0/25/50/75/100), read from config
+  // at match start and refreshed live by RefreshHumanPlayerOpacity. Applied to
+  // the followed player's body by UpdateHumanPlayerOpacity.
+  int humanPlayerOpacityPercent = _default_HumanPlayerOpacity;
 
   std::shared_ptr<AnimCollection> anims;
 

@@ -59,6 +59,7 @@ protected:
   void OnMinimapSizeChange();
   void OnMinimapOrientationChange();
   void OnMinimapHighlightChange();
+  void OnHumanPlayerOpacityChange();
   void UpdateHudIndicatorFontValueText();
   void UpdatePlayerIndicatorFontValueText();
 
@@ -90,6 +91,7 @@ protected:
   Gui2Pulldown* minimapSizeSelector;
   Gui2Pulldown* minimapOrientationSelector;
   Gui2Pulldown* minimapHighlightSelector;
+  Gui2Pulldown* humanPlayerOpacitySelector;
 
   Gui2Slider* sliderZoom;
   Gui2Slider* sliderHeight;
