@@ -1454,13 +1454,21 @@ void Match::UpdateIngameCamera() {
       // Look-ahead is CONSTANT and always applies the configured Aim distance,
       // moving or stationary. Its DIRECTION is ball-relative when the controlled
       // player is NOT carrying the ball (so a high camera keeps the ball and the
-      // play framed even while the player retreats/faces away), and body-facing
-      // when they ARE carrying it (the ball is too close to give a useful
-      // direction). The slider only scales the distance, never the direction.
+      // play framed even while the player retreats/faces away). When they ARE
+      // carrying it, look-ahead follows the carrier's STABILIZED heading -- the
+      // same acceptedYaw the delayed camera-turn logic holds -- rather than the
+      // instantaneous body-facing or the ball. This is what keeps the VIEWING
+      // ANGLE (camera pitch) stable during a large turn: the camera position is
+      // derived from that same locked heading, so the camera-to-target geometry
+      // pitchForPose measures stays constant for the whole countdown instead of
+      // collapsing as the ball swings to the player's new side. Aim and camera
+      // then move together once the turn is accepted. The slider only scales the
+      // distance, never the direction.
       float lookAheadDist = blunted::PlayerCameraLookAhead(cameraUserAngleFactor);
-      Vector3 lookDir;
-      blunted::PlayerCameraLookAheadDirection(focus, ballPos, facing, carrier, lookDir);
-      Vector3 lookTarget = focus + lookDir * lookAheadDist;
+      blunted::PlayerCameraLook look = blunted::PlayerCameraLookAheadTarget(
+          focus, ballPos, facing, carrier, playerCamCarrierFacing.acceptedYaw, facingYaw,
+          lookAheadDist);
+      Vector3 lookTarget = look.target;
       auto pitchForPose = [&](const Vector3& camPos) {
         Vector3 toTarget = lookTarget - camPos;
         float groundDist = std::max(toTarget.coords[0] * toTarget.coords[0] +

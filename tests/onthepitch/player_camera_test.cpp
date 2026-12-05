@@ -1052,4 +1052,210 @@ TEST(PlayerCamStickOverride, ComposesWithBallTrackingCarrierAndLookAhead) {
   ExpectNear(carrierTarget + o.yawOffset, carrierTarget, 1e-3f);
 }
 
+// --- carrier look-ahead follows the STABILIZED heading ----------------------
+// When the controlled player carries the ball, look-ahead must respect the same
+// delayed camera-turn decision as the camera rotation itself: a large turn that
+// only opens the one-second countdown must NOT swing the aim point to the new
+// heading, while a small (immediately accepted) turn must. Non-carrier
+// look-ahead keeps following the ball regardless.
+//
+// These tests drive the REAL production helper PlayerCameraLookAheadTarget (the
+// same function match.cpp calls) -- not a mirror -- and the pitch test below runs
+// the actual camera-pitch geometry (atan2 of ground distance over vertical drop)
+// to prove the VIEWING ANGLE, not just the aim direction, stays stable.
+
+namespace {
+
+// Drive the production look-ahead helper exactly the way match.cpp does: the
+// stabilizer is advanced for a carrier, then BOTH candidate headings (the
+// carrier's committed/accepted yaw and the live body-facing yaw) are passed in
+// and the helper makes the real carrier/non-carrier selection internally. This
+// means the tests exercise the actual production heading decision, not a mirror.
+PlayerCameraLook ProductionLook(CarrierFacingStabilizer& s, const Vector3& focus,
+                                const Vector3& ball, const Vector3& facing,
+                                bool carrying, unsigned long now_ms, float dist) {
+  if (carrying) s.Update(PlayerCameraYaw(facing), now_ms);
+  return PlayerCameraLookAheadTarget(focus, ball, facing, carrying, s.acceptedYaw,
+                                     PlayerCameraYaw(facing), dist);
+}
+
+// The camera-pitch geometry match.cpp uses (angle from vertical to the aim point
+// from a given camera pose). Exposed here so tests measure the same VIEWING
+// ANGLE the player actually sees.
+float CameraPitchFor(const Vector3& camPos, const Vector3& lookTarget) {
+  Vector3 toTarget = lookTarget - camPos;
+  float groundDist =
+      std::max(toTarget.coords[0] * toTarget.coords[0] + toTarget.coords[1] * toTarget.coords[1],
+               1.0f);
+  groundDist = sqrt(groundDist);
+  float verticalDrop = std::max(camPos.coords[2] - lookTarget.coords[2], 1.0f);
+  return atan2(groundDist, verticalDrop);
+}
+
+// Third-person-high-style pose used by the pitch test: a high, fairly close
+// camera (elevation ~4.6 m, distance ~7.2 m) with a long look-ahead (~7 m).
+const float kPitchTestDistance = 7.2f;
+const float kPitchTestElevation = 4.63f;
+const float kPitchTestLookAhead = PlayerCameraLookAhead(0.88f);
+
+// Where the camera sits for a rendered yaw: behind the focus along -forward,
+// raised by the elevation (mirrors the camera's behindPos).
+Vector3 CameraPoseFor(const Vector3& focus, radian renderedYaw) {
+  Vector3 yawForward(-std::sin(renderedYaw), std::cos(renderedYaw), 0);
+  return focus - yawForward * kPitchTestDistance + Vector3(0, 0, kPitchTestElevation);
+}
+
+}  // namespace
+
+// A sub-threshold (<45 deg) turn opens no countdown AND does not move the
+// camera's committed heading, so carrier look-ahead holds the same heading in
+// sync with the camera target (neither swings to the new facing).
+TEST(PlayerCameraCarrierLookAhead, SubThresholdTurnHoldsHeadingInSync) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));  // committed heading +Y (yaw 0)
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  float a = 30.0f * kPi / 180.0f;
+  Vector3 facing(std::sin(a), std::cos(a), 0);  // 30-deg turn toward +X
+  PlayerCameraLook look =
+      ProductionLook(s, focus, ball, facing, /*carrying=*/true, kT0, kPitchTestLookAhead);
+  EXPECT_FALSE(s.counting);  // below threshold: no countdown, camera holds
+  // Look-ahead stays on the committed (+Y) heading -- the same decision the
+  // camera target makes -- rather than following the 30-deg body-facing.
+  ExpectVectorNear(look.dir, Vector3(0, 1, 0));
+}
+
+// A large (>=45 deg) turn only opens the countdown: carrier look-ahead must stay
+// on the OLD heading (not the new facing) while the camera holds its side.
+TEST(PlayerCameraCarrierLookAhead, LargeTurnDoesNotSwingAimDuringDelay) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));  // committed heading +Y (yaw 0)
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  Vector3 newFacing(1, 0, 0);  // a 90-deg turn toward +X (yaw -pi/2)
+  s.Update(PlayerCameraYaw(newFacing), kT0);
+  ASSERT_TRUE(s.counting);
+  PlayerCameraLook look =
+      ProductionLook(s, focus, ball, newFacing, /*carrying=*/true, kT0, kPitchTestLookAhead);
+  // Look-ahead must still point along the stabilized (+Y) heading, NOT +X.
+  ExpectVectorNear(look.dir, Vector3(0, 1, 0));
+}
+
+// The actual defect this fixes: during a large-turn countdown the camera
+// physically holds its original side (rendered yaw locked to the committed
+// heading), so if the aim point swung to the BALL it would land on the player's
+// NEW side. The camera-to-target ground distance then collapses and the camera
+// pitch (the viewing angle) drops toward horizontal -- staring at grass with the
+// player at the top of the frame. Anchoring the aim to the committed heading
+// keeps that geometry -- and so the pitch -- CONSTANT for the whole countdown.
+TEST(PlayerCameraCarrierLookAhead, CameraPitchStaysConstantDuringCountdown) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));  // committed heading +Y (yaw 0)
+  Vector3 focus(0, 0, 0);
+  Vector3 newFacing(0, -1, 0);  // a full 180-deg turn (yaw ~pi)
+
+  // Camera holds its ORIGINAL side during the countdown: rendered yaw == the
+  // committed (+Y) heading, NOT the player's new facing.
+  radian renderedYaw = s.acceptedYaw;
+  Vector3 camPos = CameraPoseFor(focus, renderedYaw);
+
+  // Pre-turn pitch, aiming along the committed heading.
+  PlayerCameraLook pre =
+      ProductionLook(s, focus, Vector3(0, 1, 0), Vector3(0, 1, 0), true, kT0, kPitchTestLookAhead);
+  float pitchBefore = CameraPitchFor(camPos, pre.target);
+
+  // Open the countdown with the 180-deg turn, then sample the aim mid-delay.
+  s.Update(PlayerCameraYaw(newFacing), kT0);
+  ASSERT_TRUE(s.counting);
+  PlayerCameraLook during =
+      ProductionLook(s, focus, focus + newFacing * 0.6f, newFacing, true, kT0 + 500,
+                     kPitchTestLookAhead);
+  float pitchDuring = CameraPitchFor(camPos, during.target);
+
+  // The viewing angle must NOT move toward the ball / new heading during the
+  // delay -- it holds the same useful forward-looking pitch as before the turn.
+  ExpectNear(pitchDuring, pitchBefore);
+  // And it is still a forward-looking (steep, not near-horizontal) angle.
+  EXPECT_GT(pitchDuring, 1.0f);  // radians from vertical; ~1.26 here, not ~0.2
+}
+
+// A second qualifying turn during the countdown restarts it (production timer
+// reset); look-ahead remains pinned to the original heading the whole time.
+TEST(PlayerCameraCarrierLookAhead, SecondTurnDuringCountdownKeepsAimPinned) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));  // committed heading +Y (yaw 0)
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0);        // 90-deg turn -> countdown
+  s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0 + 600);  // hold mid-countdown
+  ASSERT_TRUE(s.counting);
+  // A further large turn (to -X, yaw +pi/2, >45 deg from the +X reference)
+  // restarts the full second.
+  s.Update(PlayerCameraYaw(Vector3(-1, 0, 0)), kT0 + 600);
+  ASSERT_TRUE(s.counting);
+  PlayerCameraLook look = ProductionLook(s, focus, ball, Vector3(-1, 0, 0), /*carrying=*/true,
+                                         kT0 + 600, kPitchTestLookAhead);
+  ExpectVectorNear(look.dir, Vector3(0, 1, 0));  // still the original committed heading
+  // The ORIGINAL expiry (+1000) must not fire; the countdown restarted at +600.
+  s.Update(PlayerCameraYaw(Vector3(-1, 0, 0)), kT0 + 1000);
+  ASSERT_TRUE(s.counting);
+  look = ProductionLook(s, focus, ball, Vector3(-1, 0, 0), true, kT0 + 1000, kPitchTestLookAhead);
+  ExpectVectorNear(look.dir, Vector3(0, 1, 0));
+  // It expires one full second after the RESTART and commits to -X.
+  s.Update(PlayerCameraYaw(Vector3(-1, 0, 0)), kT0 + 1600);
+  ASSERT_FALSE(s.counting);
+  look = ProductionLook(s, focus, ball, Vector3(-1, 0, 0), true, kT0 + 1600, kPitchTestLookAhead);
+  ExpectVectorNear(look.dir, Vector3(-1, 0, 0));  // now follows the accepted heading
+}
+
+// Once the countdown elapses, the accepted heading becomes the new facing and
+// carrier look-ahead transitions to it (in step with the camera rotation).
+TEST(PlayerCameraCarrierLookAhead, AimFollowsHeadingAfterCountdownExpires) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));  // committed heading +Y (yaw 0)
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0);  // 90-deg turn -> countdown
+  PlayerCameraLook hold =
+      ProductionLook(s, focus, ball, Vector3(1, 0, 0), true, kT0 + 500, kPitchTestLookAhead);
+  ExpectVectorNear(hold.dir, Vector3(0, 1, 0));  // still the +Y heading during the delay
+  s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0 + 1000);  // countdown expires
+  ASSERT_FALSE(s.counting);
+  ExpectNear(s.acceptedYaw, PlayerCameraYaw(Vector3(1, 0, 0)));
+  PlayerCameraLook after =
+      ProductionLook(s, focus, ball, Vector3(1, 0, 0), /*carrying=*/true, kT0 + 1000,
+                     kPitchTestLookAhead);
+  ExpectVectorNear(after.dir, Vector3(1, 0, 0));  // now follows the accepted heading
+}
+
+// Non-carrier look-ahead is unchanged: it follows the BALL, not the facing and
+// not any stabilized heading.
+TEST(PlayerCameraCarrierLookAhead, NonCarrierStillFollowsBall) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));
+  Vector3 focus(0, 0, 0), ball(0, 10, 0);
+  Vector3 facing(1, 0, 0);  // facing away from the ball
+  PlayerCameraLook look =
+      ProductionLook(s, focus, ball, facing, /*carrying=*/false, kT0, kPitchTestLookAhead);
+  ExpectVectorNear(look.dir, Vector3(0, 1, 0));  // toward the ball, not the facing
+  EXPECT_FALSE(s.counting);                      // stabilizer untouched when not carrying
+}
+
+// The look-ahead slider still scales only the DISTANCE along the (stabilized)
+// carrier heading; the direction is independent of the slider. Uses the
+// production helper with the committed heading held fixed.
+TEST(PlayerCameraCarrierLookAhead, SliderScalesDistanceNotDirection) {
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  Vector3 facing(0, -1, 0);  // large turn -> committed heading stays +Y during delay
+  s.Update(PlayerCameraYaw(facing), kT0);
+  // committed heading is still +Y (yaw 0) during the countdown
+  PlayerCameraLook half = ProductionLook(s, focus, ball, facing, true, kT0,
+                                         PlayerCameraLookAhead(0.5f));
+  PlayerCameraLook full = ProductionLook(s, focus, ball, facing, true, kT0,
+                                         PlayerCameraLookAhead(1.0f));
+  PlayerCameraLook zero = ProductionLook(s, focus, ball, facing, true, kT0,
+                                         PlayerCameraLookAhead(0.0f));
+  ExpectVectorNear(half.target, Vector3(0, 4, 0));   // 0.5 -> 4 m along +Y
+  ExpectVectorNear(full.target, Vector3(0, 8, 0));   // 1.0 -> 8 m along +Y
+  ExpectVectorNear(zero.target, focus);              // 0 -> no offset
+}
+
 }  // namespace

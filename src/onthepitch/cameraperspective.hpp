@@ -161,6 +161,49 @@ inline bool PlayerCameraLookAheadDirection(const Vector3& focusPos,
   return true;
 }
 
+// Full carrier look-ahead computation, the single source of truth shared by the
+// camera (match.cpp) and the tests.
+//
+// When the controlled player is NOT carrying the ball the look-ahead points from
+// the player TOWARD THE BALL, so a high camera keeps the ball and the play in
+// view even while the player retreats or faces away. The player's movement and
+// body-facing are deliberately ignored here (bodyFacing is only the degenerate-
+// geometry fallback). When the player IS carrying the ball the ball is too close
+// to give a useful direction, so look-ahead follows the carrier's STABILIZED
+// heading (stabilizedHeadingYaw, the same committed direction the delayed
+// camera-turn logic holds) rather than the instantaneous body-facing. This keeps
+// the AIM POINT from swinging during a large turn while the camera deliberately
+// holds its previous side: because the camera position is derived from that same
+// locked heading, the camera-to-target geometry (and so the camera pitch) stays
+// constant for the whole countdown, then moves together with the camera once the
+// turn is accepted.
+//
+// lookAheadDist comes straight from the Aim slider (PlayerCameraLookAhead).
+struct PlayerCameraLook {
+  Vector3 dir;     // unit look direction
+  Vector3 target;  // focus + dir * lookAheadDist (the camera-pitch aim point)
+};
+
+inline PlayerCameraLook PlayerCameraLookAheadTarget(const Vector3& focusPos,
+                                                    const Vector3& ballPos,
+                                                    const Vector3& bodyFacing,
+                                                    bool carryingBall,
+                                                    radian carrierStabilizedYaw,
+                                                    radian nonCarrierFacingYaw,
+                                                    float lookAheadDist) {
+  // The single heading-selection decision, shared by the camera and the tests:
+  // a carrier aims along the stabilized (committed) heading so the aim point does
+  // not swing during a delayed turn; a non-carrier falls back to the live
+  // body-facing (used only when the ball geometry is degenerate, since the
+  // ball-relative path below otherwise ignores facing).
+  radian headingYaw = carryingBall ? carrierStabilizedYaw : nonCarrierFacingYaw;
+  Vector3 heading(-std::sin(headingYaw), std::cos(headingYaw), 0);
+  PlayerCameraLook out;
+  PlayerCameraLookAheadDirection(focusPos, ballPos, heading, carryingBall, out.dir);
+  out.target = focusPos + out.dir * lookAheadDist;
+  return out;
+}
+
 // Facing-change threshold that (re)starts the ball-carrier stability countdown.
 // Smaller body-facing wobble leaves the countdown running.
 const radian kPlayerCamFacingStabilityAngle = 0.25f * pi;  // 45 degrees
