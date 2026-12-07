@@ -274,6 +274,13 @@ public:
   // Bumped whenever the camera basis is externally invalidated (player switch,
   // perspective change) so per-controller input references can rebase.
   unsigned int GetCameraYawSerial() const { return cameraYawSerial; }
+  // Whether the Player camera is currently in ball-carrier mode (the followed
+  // locally controlled player carries the ball), using the same debounced
+  // CarrierLatch the camera uses to pick its facing target. Only meaningful
+  // under the Player perspective; other perspectives never consult it. The
+  // movement-input path uses this to gate the stable-input reference (Model C)
+  // so a held direction is only frozen while actually carrying the ball.
+  bool IsPlayerCamCarrier() const { return playerCamCarrierLatch.carrier; }
   // Full reset (match restart): discard transition, yaw and freeze state.
   void ResetPlayerCamera();
 

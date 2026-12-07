@@ -462,6 +462,22 @@ const radian kModelCRebaseAngle = 0.25f * pi;  // 45 degrees
 // Only the rotation BASIS is frozen between re-captures; the current device
 // direction (and so analog magnitude, diagonals and direction changes) is
 // always used.
+
+// Whether the stable-input reference (Model C) is engaged for the current
+// frame. Model C freezes the camera yaw a held gesture started from so the
+// camera swinging behind a turning ball-carrier does not change the held input's
+// meaning. That stability is only wanted while the controlled player CARRIES the
+// ball (Player perspective), where the camera follows the carrier's own body
+// facing. When the player does NOT carry the ball the Player camera instead
+// tracks the ball independently, so a held input must be reinterpreted against
+// the LIVE camera yaw every frame -- engaging Model C there is exactly what made
+// a held direction keep its stale world meaning while the camera rotated toward
+// the ball. Broadcast and Vertical are never carriers of the Player camera and
+// always use the live transform.
+inline bool EngageModelC(int perspective, bool controlledPlayerIsCarrier) {
+  return perspective == (int)e_CameraPerspective_Player && controlledPlayerIsCarrier;
+}
+
 struct ModelCInputReference {
   bool active = false;
   Quaternion referenceYaw;
@@ -487,8 +503,13 @@ struct ModelCInputReference {
 
   // Transform a device direction into world space. While a reference is held it
   // goes through the CAPTURED yaw; otherwise it falls back to the live camera.
-  Vector3 WorldDirection(const Vector3& deviceDir, const Quaternion& liveCameraYaw) const {
-    if (active)
+  // `engaged` lets the caller force the live transform for a Player-perspective
+  // non-carrier even while a reference happens to still be marked active (the
+  // carrier gate in EngageModelC); when engaged is false the captured basis is
+  // never used.
+  Vector3 WorldDirection(const Vector3& deviceDir, const Quaternion& liveCameraYaw,
+                         bool engaged = true) const {
+    if (active && engaged)
       return CameraRelativeDirection(deviceDir, referenceYaw);
     return CameraRelativeDirection(deviceDir, liveCameraYaw);
   }

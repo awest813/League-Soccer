@@ -626,9 +626,34 @@ Vector3 HumanController::_StableCameraRelativeDirection() {
   }
   lastCamPerspective = (int)e_CameraPerspective_Player;
 
+  // Within the Player perspective, Model C is further gated to the ball-carrier
+  // case. While CARRYING the ball the camera follows the player's own body
+  // facing, so freezing the gesture's camera yaw keeps a held input stable while
+  // the camera swings behind a turn. When NOT carrying the ball the camera
+  // independently tracks the ball, so the held input must instead be
+  // reinterpreted against the LIVE camera yaw every frame: as the camera rotates
+  // toward the ball, the same held direction continuously changes its world-space
+  // meaning and the player turns to follow it. Using the debounced carrier latch
+  // the camera itself is driven by keeps the input basis in lockstep with the
+  // camera's facing mode.
+  bool engageModelC = blunted::EngageModelC((int)e_CameraPerspective_Player,
+                                            match->IsPlayerCamCarrier());
+
   // Device direction is "active" once it leaves the radial deadzone (keys
   // produce a normalized vector, so they are active whenever any key is down).
   bool deviceActive = deviceDir.GetLength() >= analogStickDeadzone;
+
+  if (!engageModelC) {
+    // Non-carrier Player camera: purely live, camera-relative interpretation.
+    // Recomputed every frame from the CURRENT (rendered) camera orientation, so
+    // a gradually rotating camera produces a gradually changing movement
+    // direction. The reference is dropped so a later possession gain starts a
+    // fresh carrier gesture, and its state machine is not advanced (a carrier
+    // reference must never be captured from a non-carrier frame).
+    if (playerCamInputRef.active)
+      playerCamInputRef.Reset();
+    return match->CameraRelativeDirection(deviceDir);
+  }
 
   // Advance the reference state machine. It captures the live camera yaw on the
   // neutral->active edge and rebases in place whenever the camera basis was
@@ -641,7 +666,8 @@ Vector3 HumanController::_StableCameraRelativeDirection() {
   playerCamInputRef.Update(deviceDir, deviceActive, match->GetCameraYawSerial(),
                            (int)e_CameraPerspective_Player,
                            match->GetCameraNodeOrientation());
-  return playerCamInputRef.WorldDirection(deviceDir, match->GetCameraNodeOrientation());
+  return playerCamInputRef.WorldDirection(deviceDir, match->GetCameraNodeOrientation(),
+                                          engageModelC);
 }
 
 void HumanController::_GetHidInput(Vector3& rawInputDirection, float& rawInputVelocityFloat) {

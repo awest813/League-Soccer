@@ -349,6 +349,115 @@ TEST(ModelCReference, IndependentStatePerController) {
   ExpectVectorNear(refA.WorldDirection(kUp, newYaw), Vector3(-1, 0, 0));
 }
 
+// --- dynamic camera-relative input for the non-carrier Player camera --------
+
+// Production decision gate: Model C (the frozen-yaw stable reference) is engaged
+// ONLY for a ball-carrier under the Player perspective. A non-carrier under the
+// Player perspective, and every Broadcast/Vertical case, must fall back to the
+// live camera-relative transform so a held input tracks the rotating camera.
+TEST(ModelCGate, EngagedOnlyForPlayerCarrier) {
+  EXPECT_TRUE(EngageModelC(kPlayer, /*carrier=*/true));
+  EXPECT_FALSE(EngageModelC(kPlayer, /*carrier=*/false));
+  EXPECT_FALSE(EngageModelC((int)e_CameraPerspective_Broadcast, true));
+  EXPECT_FALSE(EngageModelC((int)e_CameraPerspective_Broadcast, false));
+  EXPECT_FALSE(EngageModelC((int)e_CameraPerspective_Vertical, true));
+  EXPECT_FALSE(EngageModelC((int)e_CameraPerspective_Vertical, false));
+}
+
+// The core reported bug: a non-carrier holding a direction while the Player
+// camera rotates toward the ball must have that input reinterpreted against the
+// CURRENT camera yaw every frame, so the world-space movement direction follows
+// the camera instead of staying frozen. Driven through the production
+// ModelCInputReference::WorldDirection with engaged=false (the non-carrier path).
+TEST(NonCarrierDynamicInput, HeldDirectionFollowsRotatingCamera) {
+  ModelCInputReference ref;
+  Quaternion yaw0 = YawAboutZ(0.0f);
+  ref.Update(kUp, false, 0, kPlayer, yaw0);
+  ref.Update(kUp, true, 0, kPlayer, yaw0);  // a stale carrier reference exists
+
+  // Camera gradually rotates toward the ball; the stick stays held UP the whole
+  // time. With engaged=false the world direction must track the LIVE yaw at each
+  // step, changing continuously rather than holding the original +Y meaning.
+  struct Step {
+    float yaw;
+    Vector3 expected;  // screen-up (0,1) mapped through this yaw
+  };
+  const Step steps[] = {
+      {0.0f, Vector3(0, 1, 0)},            // forward = +Y
+      {-0.25f * kPi, Vector3(0.7071f, 0.7071f, 0)},
+      {-0.5f * kPi, Vector3(1, 0, 0)},     // camera faces +X: up -> +X
+      {-0.75f * kPi, Vector3(0.7071f, -0.7071f, 0)},
+      {-1.0f * kPi, Vector3(0, -1, 0)},    // camera faces -Y: up -> -Y
+  };
+  for (const Step& s : steps) {
+    Quaternion live = YawAboutZ(s.yaw);
+    // engaged=false is the non-carrier Player path; it must ignore the captured
+    // basis and use the live camera orientation.
+    Vector3 out = ref.WorldDirection(kUp, live, /*engaged=*/false);
+    ExpectVectorNear(out, s.expected, 1e-3f);
+    // Sanity: this equals the plain live camera-relative transform.
+    ExpectVectorNear(out, CameraRelativeDirection(kUp, live), 1e-6f);
+  }
+}
+
+// The world-space movement direction must change CONTINUOUSLY with camera yaw
+// (no jump), and the input MAGNITUDE must be preserved through the rotation.
+TEST(NonCarrierDynamicInput, ContinuousRotationPreservesMagnitude) {
+  ModelCInputReference ref;
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+
+  Vector3 analog(0.42f, -0.71f, 0);  // arbitrary held stick deflection
+  float baseLen = analog.GetLength();
+  Vector3 prev;
+  bool first = true;
+  for (int i = 0; i <= 24; ++i) {
+    float yaw = -0.5f * kPi * (float(i) / 24.0f);  // gradual 0 -> -pi/2
+    Quaternion live = YawAboutZ(yaw);
+    Vector3 out = ref.WorldDirection(analog, live, /*engaged=*/false);
+    // Magnitude is a pure rotation -> unchanged.
+    ExpectNear(out.GetLength(), baseLen, 1e-4f);
+    // Direction changes smoothly: each step is a small rotation from the last.
+    if (!first) {
+      float step = fabs(prev.GetAngle2D(out));
+      EXPECT_LT(step, 0.2f);  // no discrete jump between adjacent frames
+    }
+    prev = out;
+    first = false;
+  }
+  // And the endpoint matches the live transform at the final yaw.
+  Quaternion endLive = YawAboutZ(-0.5f * kPi);
+  ExpectVectorNear(ref.WorldDirection(analog, endLive, false),
+                   CameraRelativeDirection(analog, endLive), 1e-6f);
+}
+
+// Releasing the input still produces zero movement regardless of camera yaw.
+TEST(NonCarrierDynamicInput, ReleaseProducesZeroMovement) {
+  ModelCInputReference ref;
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));
+  Quaternion rotated = YawAboutZ(-0.5f * kPi);
+  Vector3 zero = ref.WorldDirection(Vector3(0, 0, 0), rotated, /*engaged=*/false);
+  ExpectVectorNear(zero, Vector3(0, 0, 0));
+}
+
+// Carrier behaviour is unchanged: with engaged=true the held input keeps its
+// ORIGINAL world meaning even as the live camera rotates (the 180-degree
+// stability Model C exists to provide for the ball-carrier).
+TEST(CarrierStableInput, HeldDirectionUnchangedWhileCameraRotates) {
+  ModelCInputReference ref;
+  ref.Update(kUp, false, 0, kPlayer, YawAboutZ(0.0f));
+  ref.Update(kUp, true, 0, kPlayer, YawAboutZ(0.0f));  // capture at yaw 0
+
+  Quaternion behind = YawAboutZ(kPi);  // camera swung behind the carrier
+  // engaged=true (carrier): frozen basis, screen-up stays world +Y.
+  Vector3 carrierOut = ref.WorldDirection(kUp, behind, /*engaged=*/true);
+  ExpectVectorNear(carrierOut, Vector3(0, 1, 0));
+  // The non-carrier path at the same live yaw would have flipped to -Y.
+  Vector3 nonCarrierOut = ref.WorldDirection(kUp, behind, /*engaged=*/false);
+  ExpectVectorNear(nonCarrierOut, Vector3(0, -1, 0));
+  EXPECT_FALSE(carrierOut == nonCarrierOut);
+}
+
 // --- orientation semantics (body facing, not movement) ----------------------
 
 // Look-ahead always uses the BODY FACING for direction. Movement direction must
