@@ -869,6 +869,85 @@ TEST(MinimapConfig, IndependentOfCameraPresetAndPerspective) {
             e_MinimapOrientation::Vertical);
 }
 
+// --- pause-menu minimap toggle ----------------------------------------------
+//
+// The "Pause menu minimap" setting only decides whether the in-game pause menu
+// builds its embedded Gui2Radar preview. It must default to On (preserving the
+// behaviour existing users already have), honour an explicit Off, fall back safely
+// on a malformed value, and stay fully independent of the four HUD presentation
+// settings (which govern the on-pitch radar, never the pause preview).
+
+// With no key stored (an existing user's config) the pause minimap is enabled,
+// reproducing the current behaviour.
+TEST(MinimapPauseMenu, DefaultsToOnWhenAbsent) {
+  Properties config;
+  EXPECT_TRUE(ResolveMinimapPauseMenu(&config));
+  // The stored default constant agrees.
+  EXPECT_TRUE(kDefault_MinimapPauseMenu);
+  // A null config (no configuration at all) also defaults to On.
+  EXPECT_TRUE(ResolveMinimapPauseMenu(nullptr));
+}
+
+// An explicit Off is respected, and On round-trips.
+TEST(MinimapPauseMenu, ExplicitOffAndOnRoundTrip) {
+  Properties config;
+  config.SetBool(kMinimapPauseMenuKey, false);
+  EXPECT_FALSE(ResolveMinimapPauseMenu(&config));
+
+  config.SetBool(kMinimapPauseMenuKey, true);
+  EXPECT_TRUE(ResolveMinimapPauseMenu(&config));
+}
+
+// The toggle is stored independently of the four HUD presentation settings:
+// writing it never disturbs them, and changing a presentation setting never
+// disturbs it.
+TEST(MinimapPauseMenu, IndependentOfHudPresentationSettings) {
+  Properties config;
+  config.Set(kMinimapPositionKey, std::string("top"));
+  config.SetInt(kMinimapSizeKey, 250);
+  config.Set(kMinimapOrientationKey, std::string("vertical"));
+  config.Set(kMinimapHighlightActiveKey, std::string("on_except_cpu"));
+  config.SetBool(kMinimapPauseMenuKey, false);
+
+  // Turning the pause minimap Off leaves every HUD presentation setting untouched.
+  const MinimapPresentation hud = ResolveMinimapPresentation(&config);
+  EXPECT_EQ(hud.position, e_MinimapPosition::Top);
+  EXPECT_EQ(hud.sizePercent, 250);
+  EXPECT_EQ(hud.orientation, e_MinimapOrientation::Vertical);
+  EXPECT_EQ(hud.highlightMode, e_MinimapHighlightMode::OnExceptCpu);
+
+  // Changing a HUD presentation setting leaves the pause toggle untouched (still Off).
+  config.SetInt(kMinimapSizeKey, 100);
+  config.Set(kMinimapPositionKey, std::string("bottom"));
+  EXPECT_FALSE(ResolveMinimapPauseMenu(&config));
+}
+
+// The regular HUD minimap remains independent of this setting: disabling the pause
+// minimap must not change the HUD radar's resolved presentation in any way.
+TEST(MinimapPauseMenu, HudMinimapUnaffectedByPauseToggle) {
+  Properties withPause;
+  withPause.Set(kMinimapPositionKey, std::string("left"));
+  withPause.SetInt(kMinimapSizeKey, 200);
+  withPause.Set(kMinimapOrientationKey, std::string("vertical"));
+  withPause.Set(kMinimapHighlightActiveKey, std::string("on"));
+  withPause.SetBool(kMinimapPauseMenuKey, true);
+
+  Properties withoutPause;
+  withoutPause.Set(kMinimapPositionKey, std::string("left"));
+  withoutPause.SetInt(kMinimapSizeKey, 200);
+  withoutPause.Set(kMinimapOrientationKey, std::string("vertical"));
+  withoutPause.Set(kMinimapHighlightActiveKey, std::string("on"));
+  withoutPause.SetBool(kMinimapPauseMenuKey, false);
+
+  // Identical HUD presentation regardless of the pause-menu toggle.
+  const MinimapPresentation a = ResolveMinimapPresentation(&withPause);
+  const MinimapPresentation b = ResolveMinimapPresentation(&withoutPause);
+  EXPECT_EQ(a.position, b.position);
+  EXPECT_EQ(a.sizePercent, b.sizePercent);
+  EXPECT_EQ(a.orientation, b.orientation);
+  EXPECT_EQ(a.highlightMode, b.highlightMode);
+}
+
 }  // namespace
 
 // --- embedded minimap geometry (ComputeMinimapRectGeometry) ------------------

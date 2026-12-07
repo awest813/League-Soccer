@@ -59,6 +59,13 @@ inline const char* const kMinimapSizeKey = "minimap_size";
 inline const char* const kMinimapOrientationKey = "minimap_orientation";
 inline const char* const kMinimapHighlightActiveKey = "minimap_highlight_active";
 
+// Whether the in-game pause menu embeds its own minimap preview. This is
+// independent of the four HUD presentation settings above (which govern the
+// on-pitch radar): it only decides whether the pause menu builds its embedded
+// Gui2Radar at all. Defaults to On so existing users keep the current behaviour.
+inline const char* const kMinimapPauseMenuKey = "minimap_pause_menu";
+inline const bool kDefault_MinimapPauseMenu = true;
+
 // Stable, non-localized strings written to the configuration file.
 inline const char* MinimapPositionName(e_MinimapPosition position) {
   switch (position) {
@@ -653,6 +660,14 @@ struct MinimapPresentation {
   e_MinimapOrientation orientation = e_Default_MinimapOrientation;
   e_MinimapHighlightMode highlightMode = e_Default_MinimapHighlightMode;
 };
+
+// Resolves whether the pause-menu minimap is enabled. Missing or malformed
+// stored values fall back to On so existing users and corrupt configurations
+// keep the current behaviour. Independent of the HUD presentation settings.
+inline bool ResolveMinimapPauseMenu(const Properties* config) {
+  if (config == nullptr) return kDefault_MinimapPauseMenu;
+  return config->GetBool(kMinimapPauseMenuKey, kDefault_MinimapPauseMenu);
+}
 
 // Resolves the persisted minimap settings, falling back to the historical
 // defaults (bottom, 100%, horizontal, highlights on) when a key is absent or

@@ -126,29 +126,36 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // inherits orientation and active-player highlighting from the shared Camera &
   // HUD settings, but always renders at a fixed 100% scale that is independent of
   // (and never written back to) the user's minimap-size setting.
-  MinimapPresentation pauseMinimapSettings = ResolveMinimapPresentation(GetConfiguration());
-  pauseMinimapSettings.sizePercent = kPauseMinimapSizePercent;
+  //
+  // The preview is optional: the "Pause menu minimap" Camera & HUD setting decides
+  // whether it is built at all. When disabled we simply skip construction, leaving
+  // this area of the frame empty (no other element is moved or resized to fill it).
+  // It defaults to On, so existing users keep the current behaviour.
+  if (ResolveMinimapPauseMenu(GetConfiguration())) {
+    MinimapPresentation pauseMinimapSettings = ResolveMinimapPresentation(GetConfiguration());
+    pauseMinimapSettings.sizePercent = kPauseMinimapSizePercent;
 
-  int frameX = 0, frameY = 0, frameW = 0, frameH = 0;
-  windowManager->GetViewRect(frame, frameX, frameY, frameW, frameH);
-  const int minimapX = frameX + int(round(frameW * kPauseMinimapX * 0.01f));
-  const int minimapY = frameY + int(round(frameH * kPauseMinimapY * 0.01f));
-  const int minimapW = int(round(frameW * kPauseMinimapW * 0.01f));
-  const int minimapH = int(round(frameH * kPauseMinimapH * 0.01f));
+    int frameX = 0, frameY = 0, frameW = 0, frameH = 0;
+    windowManager->GetViewRect(frame, frameX, frameY, frameW, frameH);
+    const int minimapX = frameX + int(round(frameW * kPauseMinimapX * 0.01f));
+    const int minimapY = frameY + int(round(frameH * kPauseMinimapY * 0.01f));
+    const int minimapW = int(round(frameW * kPauseMinimapW * 0.01f));
+    const int minimapH = int(round(frameH * kPauseMinimapH * 0.01f));
 
-  Gui2Radar* minimap = new Gui2Radar(
-      windowManager, "ingame_minimap", kPauseMinimapX, kPauseMinimapY, kPauseMinimapW,
-      kPauseMinimapH, match, md->GetTeamData(0)->GetColor1(), md->GetTeamData(0)->GetColor2(),
-      md->GetTeamData(1)->GetColor1(), md->GetTeamData(1)->GetColor2());
-  frame->AddView(minimap);
-  minimap->EmbedInRect(minimapX, minimapY, minimapW, minimapH);
-  minimap->ApplySettings(pauseMinimapSettings.position, pauseMinimapSettings.sizePercent,
-                         pauseMinimapSettings.orientation, pauseMinimapSettings.highlightMode);
-  // The match is paused, so positions are frozen: one placement pass renders the
-  // current state. The instance (and every marker it owns) is destroyed with this
-  // page, so closing and reopening the menu rebuilds it from live state.
-  minimap->Put();
-  minimap->Show();
+    Gui2Radar* minimap = new Gui2Radar(
+        windowManager, "ingame_minimap", kPauseMinimapX, kPauseMinimapY, kPauseMinimapW,
+        kPauseMinimapH, match, md->GetTeamData(0)->GetColor1(), md->GetTeamData(0)->GetColor2(),
+        md->GetTeamData(1)->GetColor1(), md->GetTeamData(1)->GetColor2());
+    frame->AddView(minimap);
+    minimap->EmbedInRect(minimapX, minimapY, minimapW, minimapH);
+    minimap->ApplySettings(pauseMinimapSettings.position, pauseMinimapSettings.sizePercent,
+                           pauseMinimapSettings.orientation, pauseMinimapSettings.highlightMode);
+    // The match is paused, so positions are frozen: one placement pass renders the
+    // current state. The instance (and every marker it owns) is destroyed with this
+    // page, so closing and reopening the menu rebuilds it from live state.
+    minimap->Put();
+    minimap->Show();
+  }
 
   // Navigation Grid (Left side)
   Gui2Grid* grid = new Gui2Grid(windowManager, "grid_ingame", 2, 12, 36, 80);

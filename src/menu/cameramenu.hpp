@@ -59,6 +59,7 @@ protected:
   void OnMinimapSizeChange();
   void OnMinimapOrientationChange();
   void OnMinimapHighlightChange();
+  void OnMinimapPauseMenuChange();
   void OnHumanPlayerOpacityChange();
   void OnPlayerCamTurnDelayChange();
   void OnPlayerCamShortTurnReactionChange();
@@ -93,6 +94,7 @@ protected:
   Gui2Pulldown* minimapSizeSelector;
   Gui2Pulldown* minimapOrientationSelector;
   Gui2Pulldown* minimapHighlightSelector;
+  Gui2Pulldown* minimapPauseSelector;
   Gui2Pulldown* humanPlayerOpacitySelector;
   Gui2Pulldown* playerCamTurnDelaySelector;
   Gui2Pulldown* playerCamShortTurnReactionSelector;
