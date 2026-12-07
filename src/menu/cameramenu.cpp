@@ -254,6 +254,27 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_0"), "0");
   humanPlayerOpacitySelector->sig_OnChange.connect([this](...) { OnHumanPlayerOpacityChange(); });
 
+  // Player camera turn behaviour (ball-carrier camera). Turn delay: how long a
+  // qualifying large (>45 deg) turn stays pending before the camera accepts it
+  // (Off = immediately). Short turn reaction: whether sub-threshold (<45 deg)
+  // turns are accepted immediately. Both are independent of the camera preset /
+  // perspective and of each other; defaults reproduce the historical behaviour
+  // (1-second delay, short turns ignored).
+  playerCamTurnDelaySelector = new Gui2Pulldown(
+      windowManager, "cam_playercamturndelayselector", 0, 0, kCameraColumnWidth, 3);
+  playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_off"), "0");
+  playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_500"), "500");
+  playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_1000"), "1000");
+  playerCamTurnDelaySelector->sig_OnChange.connect(
+      [this](...) { OnPlayerCamTurnDelayChange(); });
+
+  playerCamShortTurnReactionSelector = new Gui2Pulldown(
+      windowManager, "cam_playercamshortturnreactionselector", 0, 0, kCameraColumnWidth, 3);
+  playerCamShortTurnReactionSelector->AddEntry(TR("player_camera_short_turn_reaction_off"), "0");
+  playerCamShortTurnReactionSelector->AddEntry(TR("player_camera_short_turn_reaction_on"), "1");
+  playerCamShortTurnReactionSelector->sig_OnChange.connect(
+      [this](...) { OnPlayerCamShortTurnReactionChange(); });
+
   BuildPresetSelector();
   BuildCameraSelector();
   // The Preset popup holds all eleven entries (Custom, three Broadcast, three
@@ -304,6 +325,12 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   Gui2Caption* humanPlayerOpacityLabel = new Gui2Caption(
       windowManager, "caption_human_player_opacity", 0, 0, kCameraColumnWidth,
       kCameraHeadingHeight, uppercaseLabel("human_player_opacity"));
+  Gui2Caption* playerCamTurnDelayLabel = new Gui2Caption(
+      windowManager, "caption_player_camera_turn_delay", 0, 0, kCameraColumnWidth,
+      kCameraHeadingHeight, uppercaseLabel("player_camera_turn_delay"));
+  Gui2Caption* playerCamShortTurnReactionLabel = new Gui2Caption(
+      windowManager, "caption_player_camera_short_turn_reaction", 0, 0, kCameraColumnWidth,
+      kCameraHeadingHeight, uppercaseLabel("player_camera_short_turn_reaction"));
   // Heading labels for the two player-indicator font-size sliders, which live at the
   // bottom of the HUD column (the sliders themselves carry a built-in value caption,
   // so unlike the pulldown settings they do not need a separate selector row).
@@ -331,6 +358,11 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   grid->AddView(sliderFOV, 6, 0);
   grid->AddView(sliderHeight, 7, 0);
   grid->AddView(sliderAngleFactor, 8, 0);
+  // The two player-camera turn-behaviour settings close out the CAMERA column.
+  grid->AddView(playerCamTurnDelayLabel, 9, 0);
+  grid->AddView(playerCamTurnDelaySelector, 10, 0);
+  grid->AddView(playerCamShortTurnReactionLabel, 11, 0);
+  grid->AddView(playerCamShortTurnReactionSelector, 12, 0);
 
   // Right column -- HUD (the four minimap settings, then the two indicator-font
   // sliders at the bottom).
@@ -430,6 +462,15 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
     const int storedOpacity = SanitizeHumanPlayerOpacity(
         GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
     humanPlayerOpacitySelector->SetSelectedByName(int_to_str(storedOpacity));
+
+    // Player camera turn behaviour (defaults reproduce the historical behaviour:
+    // a 1-second large-turn delay and short turns ignored).
+    const int storedTurnDelay = SanitizePlayerCamTurnDelay(
+        GetConfiguration()->GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay));
+    playerCamTurnDelaySelector->SetSelectedByName(int_to_str(storedTurnDelay));
+    const int storedShortTurn = SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
+        kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction));
+    playerCamShortTurnReactionSelector->SetSelectedByName(int_to_str(storedShortTurn));
   }
 
   // Initialization priority (new users default to Broadcast Standard, but an
@@ -688,6 +729,28 @@ void CameraPage::OnHumanPlayerOpacityChange() {
   GetConfiguration()->SetInt(kHumanPlayerOpacityKey, std::atoi(selected.c_str()));
   if (Match* match = GetGameTask()->GetMatch())
     match->RefreshHumanPlayerOpacity();
+}
+
+// The two player-camera turn-behaviour settings are independent of the camera
+// preset/perspective and of each other, so each writes only its own key and
+// pushes just that change onto the live match (mid-match, no restart needed).
+void CameraPage::OnPlayerCamTurnDelayChange() {
+  // Entries are named by their delay in milliseconds ("0" == Off).
+  const std::string& selected = playerCamTurnDelaySelector->GetSelected();
+  GetConfiguration()->SetInt(kPlayerCamTurnDelayKey,
+                             SanitizePlayerCamTurnDelay(std::atoi(selected.c_str())));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshPlayerCameraTurnSettings();
+}
+
+void CameraPage::OnPlayerCamShortTurnReactionChange() {
+  // Entries are named "0" (Off) / "1" (On).
+  const std::string& selected = playerCamShortTurnReactionSelector->GetSelected();
+  GetConfiguration()->SetInt(
+      kPlayerCamShortTurnReactionKey,
+      SanitizePlayerCamShortTurnReaction(std::atoi(selected.c_str())));
+  if (Match* match = GetGameTask()->GetMatch())
+    match->RefreshPlayerCameraTurnSettings();
 }
 
 void CameraPage::ApplyCameraToMatch(e_CameraPerspective perspective, float zoom, float height,

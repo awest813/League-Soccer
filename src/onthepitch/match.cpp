@@ -242,6 +242,10 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
       GetConfiguration()->GetInt("camera_perspective", _default_CameraPerspective));
   humanPlayerOpacityPercent = SanitizeHumanPlayerOpacity(
       GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
+  playerCamTurnDelay_ms = SanitizePlayerCamTurnDelay(
+      GetConfiguration()->GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay));
+  playerCamShortTurnImmediate = SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
+      kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
 
   autoUpdateIngameCamera = true;
 
@@ -1017,6 +1021,13 @@ void Match::RefreshHumanPlayerOpacity() {
       GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
 }
 
+void Match::RefreshPlayerCameraTurnSettings() {
+  playerCamTurnDelay_ms = SanitizePlayerCamTurnDelay(
+      GetConfiguration()->GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay));
+  playerCamShortTurnImmediate = SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
+      kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
+}
+
 void Match::UpdateHumanPlayerOpacity() {
   // Resolve the followed player fresh every frame (never cache the pointer).
   Player* target =
@@ -1480,7 +1491,8 @@ void Match::UpdateIngameCamera() {
       // Advance the ball-carrier stability countdown and pick this frame's
       // camera-facing target by mode.
       if (carrier) {
-        playerCamCarrierFacing.Update(facingYaw, now_ms);
+        playerCamCarrierFacing.Update(facingYaw, now_ms, playerCamTurnDelay_ms,
+                                      playerCamShortTurnImmediate);
       }
       radian targetYaw = carrier ? playerCamCarrierFacing.acceptedYaw : effectiveBallYaw;
 

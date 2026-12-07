@@ -229,6 +229,10 @@ public:
   // Re-reads the human-player opacity percentage from the configuration (used by
   // the camera settings page on change, mid-match; no restart needed).
   void RefreshHumanPlayerOpacity();
+  // Re-reads the player-camera turn-delay and short-turn-reaction settings from
+  // the configuration (used by the camera settings page on change, mid-match; no
+  // restart needed). They steer the ball-carrier camera facing stabilizer.
+  void RefreshPlayerCameraTurnSettings();
 
   e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
   void SetCameraPerspective(e_CameraPerspective perspective) {
@@ -394,6 +398,16 @@ protected:
   // at match start and refreshed live by RefreshHumanPlayerOpacity. Applied to
   // the followed player's body by UpdateHumanPlayerOpacity.
   int humanPlayerOpacityPercent = _default_HumanPlayerOpacity;
+
+  // Player-camera ball-carrier turn behaviour, read from config at match start
+  // and refreshed live by RefreshPlayerCameraTurnSettings. Consumed each frame by
+  // the ball-carrier facing stabilizer (playerCamCarrierFacing):
+  //   turnDelay_ms     - how long a qualifying (>45 deg) turn stays pending before
+  //                      the camera accepts it (0 = accept immediately).
+  //   shortTurnImmediate - whether sub-threshold (<45 deg) turns are accepted
+  //                      immediately rather than ignored.
+  int playerCamTurnDelay_ms = _default_PlayerCameraTurnDelay;
+  bool playerCamShortTurnImmediate = _default_PlayerCameraShortTurnReaction != 0;
 
   std::shared_ptr<AnimCollection> anims;
 

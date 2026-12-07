@@ -60,6 +60,8 @@ protected:
   void OnMinimapOrientationChange();
   void OnMinimapHighlightChange();
   void OnHumanPlayerOpacityChange();
+  void OnPlayerCamTurnDelayChange();
+  void OnPlayerCamShortTurnReactionChange();
   void UpdateHudIndicatorFontValueText();
   void UpdatePlayerIndicatorFontValueText();
 
@@ -92,6 +94,8 @@ protected:
   Gui2Pulldown* minimapOrientationSelector;
   Gui2Pulldown* minimapHighlightSelector;
   Gui2Pulldown* humanPlayerOpacitySelector;
+  Gui2Pulldown* playerCamTurnDelaySelector;
+  Gui2Pulldown* playerCamShortTurnReactionSelector;
 
   Gui2Slider* sliderZoom;
   Gui2Slider* sliderHeight;

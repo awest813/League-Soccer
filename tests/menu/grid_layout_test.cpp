@@ -55,7 +55,9 @@ TEST(MenuGridLayout, ConfirmationFitsItsFrame) {
 // across the 80-wide panel, so the two setting columns plus Back all fit the panel.
 // Row heights mirror the real captions, selectors and sliders. The grid sits at
 // frame-relative (2,2), so both columns must fit within a 56-wide, 88-tall box
-// without the right column spilling past the panel edge.
+// without the right column spilling past the panel edge. The left CAMERA column
+// ends with the two player-camera turn-behaviour settings (turn delay, short turn
+// reaction), which fit inside the headroom the taller HUD column already provides.
 TEST(MenuGridLayout, CameraAndHudTwoColumnsFitThePanel) {
   struct Row {
     float leftW, leftH, rightW, rightH;
@@ -70,10 +72,10 @@ TEST(MenuGridLayout, CameraAndHudTwoColumnsFitThePanel) {
       {27, 6, 27, 3},  // fov slider        / minimap orientation selector
       {27, 6, 27, 2},  // height slider     / minimap highlight label
       {27, 6, 27, 3},  // angle slider      / minimap highlight selector
-      {0, 0, 27, 2},   // (camera column ended) / human player opacity label
-      {0, 0, 27, 3},   //                         human player opacity selector
-      {0, 0, 27, 2},   //                         player indicator font label
-      {0, 0, 27, 6},   //                         player indicator font slider
+      {27, 2, 27, 2},  // turn delay label      / human player opacity label
+      {27, 3, 27, 3},  // turn delay selector   / human player opacity selector
+      {27, 2, 27, 2},  // short turn label      / player indicator font label
+      {27, 3, 27, 6},  // short turn selector   / player indicator font slider
       {0, 0, 27, 2},   //                         hud indicator font label
       {0, 0, 27, 6},   //                         hud indicator font slider
   };
@@ -133,7 +135,7 @@ TEST(MenuGridLayout, CameraBackButtonClearsFinalHudSetting) {
   };
   const Row rows[] = {
       {3, 3}, {2, 2}, {3, 3}, {2, 2}, {3, 3}, {6, 2}, {6, 3},
-      {6, 2}, {6, 3}, {0, 2}, {0, 3}, {0, 2}, {0, 6}, {0, 2}, {0, 6},
+      {6, 2}, {6, 3}, {2, 2}, {3, 3}, {2, 2}, {3, 6}, {0, 2}, {0, 6},
   };
   std::vector<GridLayoutCell> cells;
   for (int r = 0; r < 15; ++r) {

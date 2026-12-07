@@ -1368,3 +1368,193 @@ TEST(PlayerCameraCarrierLookAhead, SliderScalesDistanceNotDirection) {
 }
 
 }  // namespace
+
+// --- configurable turn behaviour (Player camera turn delay / short turn) ----
+// These drive the production CarrierFacingStabilizer with the configured delay
+// and short-turn flag exactly the way match.cpp does, covering the behaviour
+// matrix: large turns always obey the delay; short turns obey only the
+// short-turn-reaction flag.
+
+namespace {
+
+// Advance a stabilizer (reset to `initial`) through a turn to `facing` held for
+// the given elapsed milliseconds, using the configured delay / short-turn flag.
+// Returns the accepted yaw afterwards.
+radian TurnAfter(CarrierFacingStabilizer& s, radian initial, radian facing,
+                 unsigned long elapsed_ms, unsigned long delay_ms,
+                 bool shortTurnImmediate) {
+  s.Reset(initial);
+  s.Update(facing, kT0, delay_ms, shortTurnImmediate);                 // turn detected
+  s.Update(facing, kT0 + elapsed_ms, delay_ms, shortTurnImmediate);    // after the wait
+  return s.acceptedYaw;
+}
+
+}  // namespace
+
+// Default settings (1-second delay, short-turn Off) reproduce the historical
+// behaviour exactly: a large turn is only accepted after the full second, and a
+// short turn is never accepted on its own.
+TEST(PlayerCameraTurnSettings, DefaultsReproduceHistoricalBehaviour) {
+  CarrierFacingStabilizer s;
+  // Large turn (90 deg) not accepted before 1s, accepted at/after 1s.
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 900, kPlayerCamStability_ms, false), 0.0f, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 1000, kPlayerCamStability_ms, false), 1.0f, kEpsilon);
+  // Short turn (30 deg) with short-turn Off: not accepted even after a long wait.
+  radian shortTurn = 30.0f * kPi / 180.0f;
+  EXPECT_NEAR(TurnAfter(s, 0.0f, shortTurn, 5000, kPlayerCamStability_ms, false), 0.0f, kEpsilon);
+}
+
+// Large turn with the delay Off (0 ms) is accepted on the frame it is detected.
+TEST(PlayerCameraTurnSettings, LargeTurnDelayOffAcceptsImmediately) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0, /*delay_ms=*/0, /*shortTurnImmediate=*/false);
+  EXPECT_FALSE(s.counting);
+  EXPECT_NEAR(s.acceptedYaw, 1.0f, kEpsilon);
+  // Still accepted after further time (no pending countdown to fire later).
+  s.Update(1.0f, kT0 + 5000, 0, false);
+  EXPECT_NEAR(s.acceptedYaw, 1.0f, kEpsilon);
+}
+
+// Large turn with a 0.5-second delay is accepted only after 500 ms.
+TEST(PlayerCameraTurnSettings, LargeTurnHalfSecondDelay) {
+  CarrierFacingStabilizer s;
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 499, 500, false), 0.0f, kEpsilon);
+  EXPECT_TRUE(s.counting);  // the 499 ms sample above is still mid-delay
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 500, 500, false), 1.0f, kEpsilon);
+}
+
+// Large turn with a 1-second delay is accepted only after 1000 ms.
+TEST(PlayerCameraTurnSettings, LargeTurnOneSecondDelay) {
+  CarrierFacingStabilizer s;
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 999, 1000, false), 0.0f, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 1000, 1000, false), 1.0f, kEpsilon);
+}
+
+// The large-turn delay behaves identically whether short-turn reaction is On or
+// Off: short-turn reaction must not shortcut a pending large turn.
+TEST(PlayerCameraTurnSettings, LargeTurnDelayIndependentOfShortTurnReaction) {
+  for (bool shortOn : {false, true}) {
+    CarrierFacingStabilizer s;
+    EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 499, 500, shortOn), 0.0f, kEpsilon)
+        << "shortOn=" << shortOn;
+    EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 500, 500, shortOn), 1.0f, kEpsilon)
+        << "shortOn=" << shortOn;
+    EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 999, 1000, shortOn), 0.0f, kEpsilon)
+        << "shortOn=" << shortOn;
+    EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 1000, 1000, shortOn), 1.0f, kEpsilon)
+        << "shortOn=" << shortOn;
+  }
+}
+
+// Short turn with reaction Off preserves the existing behaviour: the committed
+// heading does not change, no matter how long the player holds the new facing.
+TEST(PlayerCameraTurnSettings, ShortTurnReactionOffPreservesHeading) {
+  CarrierFacingStabilizer s;
+  radian shortTurn = 30.0f * kPi / 180.0f;
+  EXPECT_NEAR(TurnAfter(s, 0.0f, shortTurn, 0, 1000, false), 0.0f, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.0f, shortTurn, 1000, 1000, false), 0.0f, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.0f, shortTurn, 10000, 0, false), 0.0f, kEpsilon);
+  EXPECT_FALSE(s.counting);
+}
+
+// Short turn with reaction On is accepted immediately (no delay), while a large
+// turn in the same configuration still waits for the configured delay.
+TEST(PlayerCameraTurnSettings, ShortTurnReactionOnAcceptsImmediately) {
+  CarrierFacingStabilizer s;
+  radian shortTurn = 30.0f * kPi / 180.0f;
+  EXPECT_NEAR(TurnAfter(s, 0.0f, shortTurn, 0, 1000, true), shortTurn, kEpsilon);
+  EXPECT_FALSE(s.counting);
+  // Large turn still obeys the delay even with short-turn On.
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 500, 1000, true), 0.0f, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.0f, 1.0f, 1000, 1000, true), 1.0f, kEpsilon);
+}
+
+// Angular wraparound near the +/-pi boundary: a large turn measured across the
+// seam is classified by the shortest arc, and a short turn across the seam is
+// likewise handled correctly.
+TEST(PlayerCameraTurnSettings, WraparoundNearPiBoundary) {
+  CarrierFacingStabilizer s;
+  // A 30-deg turn across the +pi/-pi seam (0.9pi -> -0.9pi) is a SHORT turn
+  // (shortest arc = 0.2pi), so with reaction Off it must not move the heading.
+  radian across = ShortestArc(0.9f * kPi, -0.9f * kPi);  // = -0.2pi, magnitude 0.2pi
+  EXPECT_NEAR(std::fabs(across), 0.2f * kPi, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.9f * kPi, -0.9f * kPi, 5000, 1000, false), 0.9f * kPi, kEpsilon);
+  // With reaction On the same short across-seam turn is accepted immediately.
+  EXPECT_NEAR(TurnAfter(s, 0.9f * kPi, -0.9f * kPi, 0, 1000, true), -0.9f * kPi, kEpsilon);
+  // A 90-deg turn across the seam is LARGE (shortest arc 0.5pi), so it opens a
+  // countdown and is only accepted after the delay.
+  EXPECT_NEAR(TurnAfter(s, 0.75f * kPi, -0.75f * kPi, 500, 1000, false), 0.75f * kPi, kEpsilon);
+  EXPECT_NEAR(TurnAfter(s, 0.75f * kPi, -0.75f * kPi, 1000, 1000, false), -0.75f * kPi, kEpsilon);
+}
+
+// Changing the pending target during a delay does not accept an obsolete
+// heading: a newer qualifying turn restarts the delay and only the latest
+// facing is committed when it expires.
+TEST(PlayerCameraTurnSettings, ChangedTargetDuringDelayNotAccepted) {
+  CarrierFacingStabilizer s;
+  s.Reset(0.0f);
+  s.Update(1.0f, kT0, 1000, false);              // open countdown toward 1.0
+  s.Update(1.0f, kT0 + 600, 1000, false);        // hold
+  s.Update(2.5f, kT0 + 600, 1000, false);        // newer large turn restarts
+  // The original expiry must not commit the obsolete 1.0 target.
+  s.Update(2.5f, kT0 + 1000, 1000, false);
+  EXPECT_TRUE(s.counting);
+  EXPECT_NEAR(s.acceptedYaw, 0.0f, kEpsilon);
+  // Commits to the LATEST facing one full delay after the restart.
+  s.Update(2.5f, kT0 + 1600, 1000, false);
+  EXPECT_FALSE(s.counting);
+  EXPECT_NEAR(s.acceptedYaw, 2.5f, kEpsilon);
+}
+
+// Look-ahead stays synchronized with the accepted camera heading: during a
+// pending large turn it holds the OLD heading, and an immediate short turn (or
+// an immediate delay-Off large turn) moves both the camera target and the
+// look-ahead to the new heading together.
+TEST(PlayerCameraTurnSettings, LookAheadStaysSynchronizedWithAcceptedHeading) {
+  Vector3 focus(0, 0, 0), ball(0, 1, 0);
+  // Pending large turn (1s delay): look-ahead holds the committed +Y heading.
+  CarrierFacingStabilizer s;
+  s.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));
+  Vector3 newFacing(1, 0, 0);  // 90-deg turn
+  s.Update(PlayerCameraYaw(newFacing), kT0, 1000, false);
+  ASSERT_TRUE(s.counting);
+  PlayerCameraLook during = ProductionLook(s, focus, ball, newFacing, true, kT0, kPitchTestLookAhead);
+  ExpectVectorNear(during.dir, Vector3(0, 1, 0));  // committed heading, not the new facing
+
+  // Immediate short turn (reaction On): accepted heading updates, so look-ahead
+  // follows the new facing in the same frame.
+  CarrierFacingStabilizer s2;
+  s2.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));
+  float a = 30.0f * kPi / 180.0f;
+  Vector3 shortFacing(std::sin(a), std::cos(a), 0);
+  s2.Update(PlayerCameraYaw(shortFacing), kT0, 1000, /*shortTurnImmediate=*/true);
+  EXPECT_FALSE(s2.counting);
+  PlayerCameraLook immediate =
+      ProductionLook(s2, focus, ball, shortFacing, true, kT0, kPitchTestLookAhead);
+  ExpectVectorNear(immediate.dir, shortFacing);  // look-ahead moved WITH the accepted heading
+
+  // Delay-Off large turn: accepted on the detection frame, so look-ahead follows
+  // the new heading immediately and coherently.
+  CarrierFacingStabilizer s3;
+  s3.Reset(PlayerCameraYaw(Vector3(0, 1, 0)));
+  s3.Update(PlayerCameraYaw(newFacing), kT0, 0, false);
+  EXPECT_FALSE(s3.counting);
+  PlayerCameraLook off = ProductionLook(s3, focus, ball, newFacing, true, kT0, kPitchTestLookAhead);
+  ExpectVectorNear(off.dir, newFacing);
+}
+
+// The sanitize helpers accept exactly the supported values and fall back to the
+// historical defaults on anything else.
+TEST(PlayerCameraTurnSettings, SanitizeFallsBackToDefaults) {
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(0), 0);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(500), 500);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(1000), 1000);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(200), 0);          // nearest supported value
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(-5), 0);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(999999), 1000);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(1), 1);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(0), 0);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(7), 0);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(-1), 0);
+}

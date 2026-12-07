@@ -253,8 +253,59 @@ const radian kPlayerCamFacingStabilityAngle = 0.25f * pi;  // 45 degrees
 
 // Length of the ball-carrier stability countdown: the camera keeps facing its
 // previous direction this long after a significant turn before committing to
-// the player's exact current facing.
+// the player's exact current facing. This is the DEFAULT delay; the user can
+// select a shorter one (or turn the delay off entirely) via the
+// "Player camera turn delay" setting (see kPlayerCamTurnDelay* below).
 const unsigned long kPlayerCamStability_ms = 1000;
+
+// --- player camera turn-behaviour settings ----------------------------------
+
+// "Player camera turn delay": how long a qualifying large (>45 degree) turn must
+// stay pending before the camera accepts it. Off (0) accepts such a turn on the
+// frame it is detected; 500 and 1000 require the turn to remain pending that long.
+// The default reproduces the historical one-second countdown.
+const int _default_PlayerCameraTurnDelay = 1000;
+
+// "Player camera short turn reaction": whether turns BELOW the 45-degree
+// threshold are accepted immediately (On) or leave the committed camera heading
+// unchanged (Off, the historical behaviour). This only ever affects sub-threshold
+// turns; large turns always follow the turn-delay setting.
+const int _default_PlayerCameraShortTurnReaction = 0;  // Off
+
+// Stable configuration keys (snake_case, like every other persisted setting).
+inline const char* const kPlayerCamTurnDelayKey = "player_camera_turn_delay";
+inline const char* const kPlayerCamShortTurnReactionKey = "player_camera_short_turn_reaction";
+
+// The supported discrete turn delays, in milliseconds. 0 means "Off" (immediate
+// acceptance of a qualifying large turn).
+inline const int* PlayerCamTurnDelays() {
+  static const int kDelays[3] = {0, 500, 1000};
+  return kDelays;
+}
+inline const int kPlayerCamTurnDelayCount = 3;
+
+// Snaps a stored delay to the nearest supported value so an arbitrary or corrupt
+// stored value stays usable. Missing values fall back to the historical 1 second.
+inline int SanitizePlayerCamTurnDelay(int delay_ms) {
+  int best = PlayerCamTurnDelays()[0];
+  int bestDistance = std::abs(delay_ms - best);
+  for (int i = 1; i < kPlayerCamTurnDelayCount; i++) {
+    const int distance = std::abs(delay_ms - PlayerCamTurnDelays()[i]);
+    if (distance < bestDistance) {
+      best = PlayerCamTurnDelays()[i];
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+// Stored short-turn reaction is a 0/1 flag. Any other stored value (missing,
+// corrupt, or a stale non-binary value) falls back to Off so existing
+// configurations keep the historical sub-threshold behaviour.
+inline int SanitizePlayerCamShortTurnReaction(int value) {
+  if (value == 1) return 1;
+  return 0;
+}
 
 // Ball-carrier facing stabilizer.
 //
@@ -289,28 +340,57 @@ struct CarrierFacingStabilizer {
 
   // Advance the countdown. `facing` is the player's exact current body-facing
   // yaw; `now_ms` is the monotonic match-clock time in milliseconds.
-  void Update(radian facing, unsigned long now_ms) {
+  //
+  // `delay_ms` is the configured large-turn delay (one of PlayerCamTurnDelays()):
+  // how long a qualifying (>45 degree) turn must stay pending before it is
+  // accepted. 0 means a qualifying turn is accepted on the frame it is detected.
+  // `shortTurnImmediate` enables immediate acceptance of sub-threshold (<45
+  // degree) turns; when false (the default) such turns leave the committed
+  // heading unchanged. Large turns ALWAYS follow `delay_ms` regardless of
+  // `shortTurnImmediate`.
+  //
+  // The defaults reproduce the historical behaviour (1-second large-turn delay,
+  // sub-threshold turns ignored).
+  void Update(radian facing, unsigned long now_ms,
+              unsigned long delay_ms = kPlayerCamStability_ms,
+              bool shortTurnImmediate = false) {
     if (!counting) {
-      // Idle: watch for a significant turn away from the committed direction.
+      // Idle: classify the turn away from the committed direction.
       if (std::fabs(ShortestArc(facing, acceptedYaw)) > kPlayerCamFacingStabilityAngle) {
-        counting = true;
-        referenceYaw = facing;
-        countdownStart_ms = now_ms;
+        // Large turn: accept immediately, or open a countdown of delay_ms.
+        if (delay_ms == 0) {
+          Accept(facing);
+        } else {
+          counting = true;
+          referenceYaw = facing;
+          countdownStart_ms = now_ms;
+        }
+      } else if (shortTurnImmediate) {
+        // Sub-threshold turn, immediate reaction enabled: accept right away.
+        Accept(facing);
       }
       return;
     }
     // Counting down: a newer significant turn (measured from THIS countdown's
-    // reference) supersedes the pending one and restarts the full second.
+    // reference) supersedes the pending one and restarts the full delay.
     if (std::fabs(ShortestArc(facing, referenceYaw)) > kPlayerCamFacingStabilityAngle) {
       referenceYaw = facing;
       countdownStart_ms = now_ms;
-    } else if ((now_ms - countdownStart_ms) >= kPlayerCamStability_ms) {
+    } else if ((now_ms - countdownStart_ms) >= delay_ms) {
       // Countdown survived: commit to the exact current facing.
-      acceptedYaw = facing;
-      counting = false;
-      referenceYaw = facing;
+      Accept(facing);
     }
     // else: a small adjustment — leave the timer running, do not restart.
+  }
+
+ private:
+  // Commit to `facing` as the accepted heading and clear any pending countdown.
+  // Both the camera target and the look-ahead read `acceptedYaw`, so a single
+  // acceptance keeps the two coherent.
+  void Accept(radian facing) {
+    acceptedYaw = facing;
+    referenceYaw = facing;
+    counting = false;
   }
 };
 

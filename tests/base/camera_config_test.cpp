@@ -396,4 +396,67 @@ TEST(CameraIndicatorConfig, BothSettingsIndependentOfEachOtherAndPreset) {
   EXPECT_EQ(CameraPlayerIndicatorScale(3), 2.5f);
 }
 
+// The player-camera turn-behaviour settings persist and round-trip, falling back
+// to the historical defaults when the keys are missing or hold unsupported values.
+TEST(CameraTurnBehaviourConfig, MissingKeysDefaultToHistoricalBehaviour) {
+  Properties config;
+  EXPECT_EQ(config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay),
+            _default_PlayerCameraTurnDelay);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(
+                config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay)),
+            1000);
+  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey,
+                          _default_PlayerCameraShortTurnReaction),
+            _default_PlayerCameraShortTurnReaction);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(config.GetInt(
+                kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)),
+            0);
+}
+
+// A selected turn delay and short-turn reaction persist as their stored integers
+// and read back sanitized.
+TEST(CameraTurnBehaviourConfig, TurnSettingsRoundTrip) {
+  Properties config;
+  config.SetInt(kPlayerCamTurnDelayKey, 500);
+  config.SetInt(kPlayerCamShortTurnReactionKey, 1);
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(
+                config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay)),
+            500);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(config.GetInt(
+                kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)),
+            1);
+
+  config.SetInt(kPlayerCamTurnDelayKey, 0);  // Off
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(
+                config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay)),
+            0);
+}
+
+// Unsupported stored values fall back to the historical defaults so a corrupt
+// configuration can never produce an undefined delay or reaction.
+TEST(CameraTurnBehaviourConfig, MalformedTurnValuesFallBackSafely) {
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(42), 0);      // nearest supported (0)
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(700), 500);   // nearest supported (500)
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(20000), 1000);
+  EXPECT_EQ(SanitizePlayerCamShortTurnReaction(9), 0);
+}
+
+// The two turn-behaviour settings are stored independently of each other and of
+// the camera preset/perspective: writing one never disturbs the others.
+TEST(CameraTurnBehaviourConfig, TurnSettingsIndependentOfEachOtherAndPreset) {
+  Properties config;
+  config.SetInt(kPlayerCamTurnDelayKey, 500);
+  config.SetInt(kPlayerCamShortTurnReactionKey, 1);
+  config.SetInt("camera_perspective", (int)e_CameraPerspective_Player);
+  config.Set("camera_preset", std::string("3rd Person High"));
+
+  config.SetInt("camera_perspective", (int)e_CameraPerspective_Broadcast);
+  config.Set("camera_preset", std::string("Broadcast Standard"));
+
+  EXPECT_EQ(config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay), 500);
+  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey,
+                          _default_PlayerCameraShortTurnReaction),
+            1);
+}
+
 }  // namespace
