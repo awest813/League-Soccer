@@ -53,6 +53,11 @@ public:
   void UpdateImagePosition(Gui2View* view) const;
   void RemoveImage(boost::intrusive_ptr<Image2D> image) const;
 
+  // A view's on-screen rectangle in canvas pixels, resolved from its derived
+  // (parent-summed) percent position and size. Use this to allocate a pixel area
+  // for content that is positioned inside a nested container.
+  void GetViewRect(const Gui2View* view, int& x, int& y, int& w, int& h) const;
+
   void BlackoutBackground(bool onOff);
 
   void MarkForDeletion(Gui2View* view);

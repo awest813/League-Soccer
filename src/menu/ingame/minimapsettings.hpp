@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
+#include "base/properties.hpp"
 #include "gamedefines.hpp"
 
 namespace blunted {
@@ -414,6 +416,75 @@ struct MinimapScreenGeometry {
   }
 };
 
+namespace {
+
+// A placed minimap box: the background's top-left corner inside its container and
+// the (possibly fitted) box dimensions, all in pixels.
+struct MinimapPlacedBox {
+  float x = 0;
+  float y = 0;
+  float w = 0;
+  float h = 0;
+};
+
+// Uniformly shrinks a box so it fits inside a container, preserving its ratio.
+inline std::pair<float, float> FitMinimapBox(float bgW, float bgH, float maxW, float maxH) {
+  const float fit = std::min(1.0f, std::min(maxW / bgW, maxH / bgH));
+  return {bgW * fit, bgH * fit};
+}
+
+// The minimap box for a window height and size setting, before any fitting. The
+// short axis is kRadarBaseShortAxisPercent of the WINDOW height times the size
+// multiplier; the long axis follows from the texture's aspect ratio.
+inline std::pair<float, float> MinimapBoxSize(int windowHeightPx,
+                                              e_MinimapOrientation orientation, int sizePercent) {
+  const float shortPx =
+      kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * MinimapScale(sizePercent);
+  const float longPx = shortPx * kRadarLongShortAspect;
+  return (orientation == e_MinimapOrientation::Vertical) ? std::make_pair(shortPx, longPx)
+                                                         : std::make_pair(longPx, shortPx);
+}
+
+// Shared core of both geometry entry points: places the pitch-background box
+// inside its container via `place`, then derives the playable field rectangle and
+// the marker diameters from the placed box. Keeping this in one place means the
+// edge-anchored HUD minimap and any embedded minimap share the exact same field
+// inset and marker proportions.
+template <typename PlaceFn>
+inline MinimapScreenGeometry FinishMinimapGeometry(int windowHeightPx,
+                                                   e_MinimapOrientation orientation,
+                                                   int sizePercent, PlaceFn place) {
+  MinimapScreenGeometry g;
+  const MinimapPlacedBox box = place();
+  if (box.w <= 0 || box.h <= 0)
+    return g;
+
+  const float scale = MinimapScale(sizePercent);
+  g.Scale = scale;
+  g.BackgroundX = box.x;
+  g.BackgroundY = box.y;
+  g.BackgroundW = box.w;
+  g.BackgroundH = box.h;
+
+  // The playable markings are the central kMinimapFieldFraction of the box.
+  const float marginX = box.w * (1.0f - kMinimapFieldFraction) * 0.5f;
+  const float marginY = box.h * (1.0f - kMinimapFieldFraction) * 0.5f;
+  g.FieldX = box.x + marginX;
+  g.FieldY = box.y + marginY;
+  g.FieldW = box.w - marginX * 2.0f;
+  g.FieldH = box.h - marginY * 2.0f;
+
+  // Markers scale with the minimap's short axis so they stay proportionate to the
+  // pitch at every size (and match the original radar at 100%).
+  const float shortPx =
+      kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * scale;
+  g.AvatarSizePx = shortPx * kMarkerAvatarShortFraction;
+  g.BallSizePx = shortPx * kMarkerBallShortFraction;
+  return g;
+}
+
+}  // namespace
+
 // Computes the full on-screen geometry for an edge, size and orientation, given
 // the real window size in pixels. The SHORT axis is sized first
 // (kRadarBaseShortAxisPercent of window height times the size multiplier), the
@@ -425,27 +496,17 @@ inline MinimapScreenGeometry ComputeMinimapScreenGeometry(int windowWidthPx, int
                                                           e_MinimapPosition position,
                                                           e_MinimapOrientation orientation,
                                                           int sizePercent) {
-  MinimapScreenGeometry g;
   if (windowWidthPx <= 0 || windowHeightPx <= 0)
-    return g;
+    return MinimapScreenGeometry();
 
-  const float scale = MinimapScale(sizePercent);
-  g.Scale = scale;
-
-  // Short axis from window height; long axis from the texture's aspect ratio.
-  const float shortPx = kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * scale;
-  const float longPx = shortPx * kRadarLongShortAspect;
-  const bool vertical = (orientation == e_MinimapOrientation::Vertical);
-  float bgW = vertical ? shortPx : longPx;
-  float bgH = vertical ? longPx : shortPx;
-
+  const auto raw = MinimapBoxSize(windowHeightPx, orientation, sizePercent);
   // Fit the (already proportional) box inside the usable area, preserving ratio.
   const float usableW = windowWidthPx * 0.01f * (100.0f - kRadarEdgePadding * 2.0f);
   const float usableH =
       windowHeightPx * 0.01f * (100.0f - kRadarTopReserved - kRadarBottomReserved);
-  const float fit = std::min(1.0f, std::min(usableW / bgW, usableH / bgH));
-  bgW *= fit;
-  bgH *= fit;
+  const auto fitted = FitMinimapBox(raw.first, raw.second, usableW, usableH);
+  const float bgW = fitted.first;
+  const float bgH = fitted.second;
 
   // Anchor to the selected edge, then clamp fully on screen.
   const float padPx = windowWidthPx * 0.01f * kRadarEdgePadding;
@@ -472,27 +533,56 @@ inline MinimapScreenGeometry ComputeMinimapScreenGeometry(int windowWidthPx, int
       y = windowHeightPx - bottomPx - bgH;
       break;
   }
-  x = std::clamp(x, 0.0f, windowWidthPx - bgW);
-  y = std::clamp(y, 0.0f, windowHeightPx - bgH);
+  x = std::clamp(x, 0.0f, std::max(0.0f, windowWidthPx - bgW));
+  y = std::clamp(y, 0.0f, std::max(0.0f, windowHeightPx - bgH));
 
-  g.BackgroundX = x;
-  g.BackgroundY = y;
-  g.BackgroundW = bgW;
-  g.BackgroundH = bgH;
+  return FinishMinimapGeometry(windowHeightPx, orientation, sizePercent,
+                               [x, y, bgW, bgH]() -> MinimapPlacedBox {
+                                 return {x, y, bgW, bgH};
+                               });
+}
 
-  // The playable markings are the central kMinimapFieldFraction of the box.
-  const float marginX = bgW * (1.0f - kMinimapFieldFraction) * 0.5f;
-  const float marginY = bgH * (1.0f - kMinimapFieldFraction) * 0.5f;
-  g.FieldX = x + marginX;
-  g.FieldY = y + marginY;
-  g.FieldW = bgW - marginX * 2.0f;
-  g.FieldH = bgH - marginY * 2.0f;
+// Computes the minimap geometry for a minimap embedded inside a fixed UI
+// container (such as the pause menu's statistics column) rather than anchored to
+// a screen edge. The box is sized exactly as the HUD minimap at the same size
+// setting (short axis from the WINDOW height, so 200% renders twice the base
+// on-screen size regardless of the container), then uniformly scaled down only
+// if that would overflow the container, and centred inside it. All coordinates
+// in the returned geometry are relative to the container's top-left corner, so a
+// renderer that fills the container rect can use them directly.
+//
+// After centring, the whole box is translated right by one third of its rendered
+// width and down by one quarter of its rendered height. The translation uses the
+// FINAL FITTED dimensions (bgW/bgH, after any fit-to-rectangle scaling), so it is
+// expressed in the pitch's actual on-screen size, and it applies to the box as a
+// single unit: BackgroundX/Y is the one value both the radar view origin and the
+// marker transform (WorldToScreenPixels) derive from, so the background and every
+// marker shift together and keep their relative positions. This clears the pause
+// menu's left navigation column (Horizontal) and the statistics rows above
+// (Vertical).
+inline MinimapScreenGeometry ComputeMinimapRectGeometry(int rectWpx, int rectHpx,
+                                                         int windowHeightPx,
+                                                         e_MinimapOrientation orientation,
+                                                         int sizePercent) {
+  if (rectWpx <= 0 || rectHpx <= 0 || windowHeightPx <= 0)
+    return MinimapScreenGeometry();
 
-  // Markers scale with the minimap's short axis so they stay proportionate to the
-  // pitch at every size (and match the original radar at 100%).
-  g.AvatarSizePx = shortPx * kMarkerAvatarShortFraction;
-  g.BallSizePx = shortPx * kMarkerBallShortFraction;
-  return g;
+  const auto raw = MinimapBoxSize(windowHeightPx, orientation, sizePercent);
+  // Shrink only as much as needed to fit the container, preserving ratio.
+  const auto fitted = FitMinimapBox(raw.first, raw.second, rectWpx, rectHpx);
+  const float bgW = fitted.first;
+  const float bgH = fitted.second;
+
+  return FinishMinimapGeometry(
+      windowHeightPx, orientation, sizePercent,
+      [rectWpx, rectHpx, bgW, bgH]() -> MinimapPlacedBox {
+        // Centre, then translate by the rendered pitch's own dimensions.
+        const float centreX = (rectWpx - bgW) * 0.5f;
+        const float centreY = (rectHpx - bgH) * 0.5f;
+        const float offsetX = bgW / 3.0f;  // right by 1/3 rendered pitch width
+        const float offsetY = bgH / 4.0f;  // down by 1/4 rendered pitch height
+        return {centreX + offsetX, centreY + offsetY, bgW, bgH};
+      });
 }
 
 // --- player-dot sprite selection --------------------------------------------
@@ -547,6 +637,38 @@ inline bool MinimapHighlightActive(e_MinimapHighlightMode mode, bool nameIndicat
     default:
       return nameIndicatorShown;
   }
+}
+
+// --- shared presentation resolution -----------------------------------------
+
+// The four persisted minimap presentation settings, resolved together. Every
+// minimap in the game (the on-pitch HUD radar and the pause-menu preview) reads
+// the same configuration through ResolveMinimapPresentation so they always agree
+// on orientation and active-player highlighting; a caller that needs a different
+// size (the pause menu previews at a fixed scale) overrides sizePercent on the
+// returned struct without touching the stored setting.
+struct MinimapPresentation {
+  e_MinimapPosition position = e_Default_MinimapPosition;
+  int sizePercent = _default_MinimapSize;
+  e_MinimapOrientation orientation = e_Default_MinimapOrientation;
+  e_MinimapHighlightMode highlightMode = e_Default_MinimapHighlightMode;
+};
+
+// Resolves the persisted minimap settings, falling back to the historical
+// defaults (bottom, 100%, horizontal, highlights on) when a key is absent or
+// holds an out-of-range value. Shared by every minimap so they can never drift.
+inline MinimapPresentation ResolveMinimapPresentation(const Properties* config) {
+  MinimapPresentation settings;
+  if (config == nullptr)
+    return settings;
+  if (config->Exists(kMinimapPositionKey))
+    settings.position = SanitizeMinimapPosition(config->Get(kMinimapPositionKey));
+  settings.sizePercent = SanitizeMinimapSize(config->GetInt(kMinimapSizeKey, _default_MinimapSize));
+  if (config->Exists(kMinimapOrientationKey))
+    settings.orientation = SanitizeMinimapOrientation(config->Get(kMinimapOrientationKey));
+  if (config->Exists(kMinimapHighlightActiveKey))
+    settings.highlightMode = SanitizeMinimapHighlightMode(config->Get(kMinimapHighlightActiveKey));
+  return settings;
 }
 
 }  // namespace blunted

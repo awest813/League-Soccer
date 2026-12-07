@@ -166,6 +166,46 @@ TEST(MenuTextLayout, LongUnbrokenWordAlwaysMakesProgress) {
             (std::vector<std::string>{"abcdefghijklmnop", "next"}));
 }
 
+// The in-game pause menu's right-hand column. The match-statistics grid sits at
+// frame (40,12) and the embedded minimap at frame (40,29): the minimap must start
+// below the statistics' last row and stay clear of the footer hint (frame y=79), so
+// the two right-column elements never overlap and the minimap stays inside the
+// 80x84 panel. The minimap spans the same columns as the statistics grid.
+TEST(MenuGridLayout, PauseMinimapClearsStatsAndStaysInsidePanel) {
+  // The match-statistics grid: three columns (team0 value, label, team1 value) and
+  // four rows (team names, score, possession, shots), every cell height 3.
+  std::vector<GridLayoutCell> cells;
+  const float statCols[3] = {12.0f, 14.0f, 12.0f};
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 3; ++c)
+      cells.push_back({r, c, statCols[c], 3.0f});
+  const auto stats = CalculateGridLayout(cells, 4, 3, 0, 4, .5f, .5f, .5f, .5f);
+
+  const float statsTop = 12.0f;
+  const float statsBottom = statsTop + stats.height;
+  const float statsLeft = 40.0f;
+  const float statsRight = statsLeft + stats.width;
+
+  const float minimapTop = 29.0f;
+  const float minimapLeft = 40.0f;
+  const float minimapWidth = 38.0f;
+  const float minimapHeight = 49.0f;
+  const float minimapBottom = minimapTop + minimapHeight;
+  const float minimapRight = minimapLeft + minimapWidth;
+
+  // The minimap starts below the statistics grid (no vertical overlap).
+  EXPECT_GE(minimapTop, statsBottom);
+  // The minimap occupies the same right-hand column as the statistics and is no
+  // wider than them, so it stays within the column the panel already allocates.
+  EXPECT_FLOAT_EQ(minimapLeft, statsLeft);
+  EXPECT_LE(minimapRight, statsRight);
+  // The minimap clears the footer hint (frame y=79) and the panel's bottom edge.
+  EXPECT_LE(minimapBottom, 79.0f);
+  EXPECT_LE(minimapBottom, 84.0f);
+  // The minimap stays inside the 80-wide panel.
+  EXPECT_LE(minimapRight, 80.0f);
+}
+
 TEST(MenuTextLayout, PreservesParagraphsAndBlankLines) {
   EXPECT_EQ(WrapMenuText("one two\n\nthree", 4),
             (std::vector<std::string>{"one", "two", "", "three"}));

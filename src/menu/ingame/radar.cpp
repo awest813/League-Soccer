@@ -141,39 +141,105 @@ void Gui2Radar::ApplySettings(e_MinimapPosition newPosition, int newSizePercent,
   team2highlighted.clear();
 }
 
-// Converts a screen-pixel length to the window-relative percent the GUI expects.
-// Width and height use different divisors because the GUI scales width by the
-// canvas width and height by the canvas height (anisotropic); feeding a square
-// pixel size through both keeps the marker square on screen.
+// Converts a screen-pixel length to the percent this view's coordinates use.
+// The GUI's percent space is parent-summed and scaled against the FULL canvas by
+// GetCoordinates, never against the parent box, so the divisor is always the
+// canvas dimension in both layout modes. It is anisotropic (width scales by the
+// canvas width, height by the canvas height), so feeding a square pixel size
+// through both keeps markers square on screen. Container offsets are handled by
+// the radar's own position (see ApplyLayout), not by changing these divisors.
 float Gui2Radar::PercentWidth(float pixels) const {
-  return (screenWidthPx > 0) ? pixels * 100.0f / screenWidthPx : 0.0f;
+  return (screenWidthPx > 0) ? pixels * 100.0f / float(screenWidthPx) : 0.0f;
 }
 float Gui2Radar::PercentHeight(float pixels) const {
-  return (screenHeightPx > 0) ? pixels * 100.0f / screenHeightPx : 0.0f;
+  return (screenHeightPx > 0) ? pixels * 100.0f / float(screenHeightPx) : 0.0f;
 }
 
-// Computes the entire minimap in screen pixels, then converts the background
-// rectangle to window-percent purely at the GUI boundary. screenGeom is the single
-// source of truth: the background fills its rectangle and every marker is placed
-// through the same WorldToScreenPixels transform, so background and markers share
-// one coordinate system and can never drift apart.
+// Resolves the radar's own position and size, plus its background child's, from
+// the shared screen-pixel geometry. Edge mode places the view at the background's
+// window-percent position; rect mode makes the view fill its embedded rectangle.
+// Percent coordinates are expressed in whatever container the radar view lives in
+// (the window root in edge mode, the pause-menu frame in rect mode), so the pixel
+// geometry is converted through the matching container dimensions.
 void Gui2Radar::ApplyLayout() {
   screenWidthPx = windowManager->GetWindowWidthPixels();
   screenHeightPx = windowManager->GetWindowHeightPixels();
-  screenGeom = ComputeMinimapScreenGeometry(screenWidthPx, screenHeightPx, position, orientation,
-                                            sizePercent);
 
-  // The radar container wraps the background rectangle exactly; the background is
-  // a child at (0,0) sized to fill it.
+  // Each mode recomputes the shared geometry from the CURRENT settings, so a
+  // later ApplySettings (e.g. the pause menu overriding the size) re-lays out.
+  if (layoutMode == LayoutMode::Rect) {
+    screenGeom = ComputeMinimapRectGeometry(rectW, rectH, screenHeightPx, orientation,
+                                            sizePercent);
+  } else {
+    screenGeom = ComputeMinimapScreenGeometry(screenWidthPx, screenHeightPx, position,
+                                              orientation, sizePercent);
+  }
+
   const float bgWPercent = PercentWidth(screenGeom.BackgroundW);
   const float bgHPercent = PercentHeight(screenGeom.BackgroundH);
-  this->SetPosition(PercentWidth(screenGeom.BackgroundX), PercentHeight(screenGeom.BackgroundY));
-  this->SetSize(bgWPercent, bgHPercent);
-  bg->SetPosition(0.0f, 0.0f);
-  bg->SetSize(bgWPercent, bgHPercent);
+
+  if (layoutMode == LayoutMode::Rect) {
+    // The radar view is a child of the embedding container, and the GUI resolves a
+    // view's on-screen position by SUMMING its parent chain's percent and scaling
+    // the total by the full canvas (GetDerivedPosition + GetCoordinates). So the
+    // radar's own percent must be the background's absolute canvas position minus
+    // whatever the parent chain already contributes, otherwise the container offset
+    // is double-counted and every child (background and markers alike) drifts off
+    // the embedded rectangle. Placing the radar at the background's origin (not the
+    // rectangle's) keeps it identical to edge mode: children are then positioned
+    // relative to the background, which is exactly what Put()'s place() assumes.
+    float parentXPercent = 0.0f, parentYPercent = 0.0f;
+    if (const Gui2View* parent = GetParent())
+      parent->GetDerivedPosition(parentXPercent, parentYPercent);
+
+    const float radarAbsX = float(rectX) + screenGeom.BackgroundX;
+    const float radarAbsY = float(rectY) + screenGeom.BackgroundY;
+    this->SetPosition(PercentWidth(radarAbsX) - parentXPercent,
+                      PercentHeight(radarAbsY) - parentYPercent);
+    this->SetSize(bgWPercent, bgHPercent);
+    bg->SetPosition(0.0f, 0.0f);
+    bg->SetSize(bgWPercent, bgHPercent);
+  } else {
+    this->SetPosition(PercentWidth(screenGeom.BackgroundX), PercentHeight(screenGeom.BackgroundY));
+    this->SetSize(bgWPercent, bgHPercent);
+    bg->SetPosition(0.0f, 0.0f);
+    bg->SetSize(bgWPercent, bgHPercent);
+  }
   bg->SetRotationDeg(orientation == e_MinimapOrientation::Vertical
                           ? kMinimapVerticalRotationDeg
                           : 0.0f);
+}
+
+// Switches the radar to fill an explicit canvas-pixel rectangle owned by the
+// parent container. Re-lays out the background inside that rectangle and drops
+// cached avatars so Put() recreates them at the embedded marker sizes.
+void Gui2Radar::EmbedInRect(int rectX, int rectY, int rectW, int rectH) {
+  layoutMode = LayoutMode::Rect;
+  this->rectX = rectX;
+  this->rectY = rectY;
+  this->rectW = rectW;
+  this->rectH = rectH;
+
+  // ApplyLayout recomputes the shared geometry for rect mode from the current
+  // settings, so the embedded radar always matches its container and settings.
+  ApplyLayout();
+
+  ballSizePx = screenGeom.BallSizePx;
+  avatarSizePx = screenGeom.AvatarSizePx;
+  ball->SetSize(PercentWidth(ballSizePx), PercentHeight(ballSizePx));
+
+  for (auto* avatar : team1avatars) {
+    avatar->Exit();
+    delete avatar;
+  }
+  team1avatars.clear();
+  team1highlighted.clear();
+  for (auto* avatar : team2avatars) {
+    avatar->Exit();
+    delete avatar;
+  }
+  team2avatars.clear();
+  team2highlighted.clear();
 }
 
 void Gui2Radar::ReloadAvatars(int teamID, unsigned int playerCount) {

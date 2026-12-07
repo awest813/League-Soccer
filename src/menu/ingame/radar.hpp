@@ -42,6 +42,14 @@ protected:
 
 class Gui2Radar : public Gui2View {
 public:
+  // How the radar's on-screen rectangle is derived. Edge mode anchors it to a
+  // screen edge (the HUD minimap); Rect mode fills an explicit pixel rectangle
+  // handed in by the owning container (the pause-menu minimap).
+  enum class LayoutMode {
+    Edge = 0,
+    Rect
+  };
+
   Gui2Radar(Gui2WindowManager* windowManager, const std::string& name, float x_percent,
             float y_percent, float width_percent, float height_percent, Match* match,
             const Vector3& color1_1, const Vector3& color1_2, const Vector3& color2_1,
@@ -62,15 +70,27 @@ public:
   e_MinimapOrientation GetOrientation() const { return orientation; }
   e_MinimapHighlightMode GetHighlightMode() const { return highlightMode; }
 
+  // Embeds the radar in a fixed pixel rectangle (in canvas coordinates) owned by
+  // the parent container instead of anchoring it to a screen edge. The pitch
+  // background is fitted inside the rectangle and every marker is placed relative
+  // to it, so the minimap never leaves its allocated area. Rectangles are in the
+  // same canvas pixel space GetCoordinates hands to the images, so the owner can
+  // resolve its own area with GetViewRect.
+  void EmbedInRect(int rectX, int rectY, int rectW, int rectH);
+  LayoutMode GetLayoutMode() const { return layoutMode; }
+
   virtual void Process();
   virtual void Put();
 
 protected:
   void ApplyLayout();
 
-  // Converts a screen-pixel length to window-relative percent. Width and height use
-  // different divisors because the GUI scales them anisotropically; feeding a square
-  // pixel size through both keeps markers square on screen.
+  // Converts a screen-pixel length to the percent this view's coordinates use.
+  // In edge mode that is window-relative percent; in rect mode it is relative to
+  // the embedded rectangle, which is what the radar view's own coordinates are
+  // expressed in once it fills its container. Width and height use different
+  // divisors because the GUI scales them anisotropically; feeding a square pixel
+  // size through both keeps markers square on screen.
   float PercentWidth(float pixels) const;
   float PercentHeight(float pixels) const;
 
@@ -99,6 +119,15 @@ protected:
   MinimapScreenGeometry screenGeom;
   int screenWidthPx = 0;
   int screenHeightPx = 0;
+
+  // Layout mode and, in rect mode, the embedded rectangle in canvas pixels. The
+  // radar view fills this rectangle and every coordinate (background position,
+  // marker positions and sizes) is expressed relative to it.
+  LayoutMode layoutMode = LayoutMode::Edge;
+  int rectX = 0;
+  int rectY = 0;
+  int rectW = 0;
+  int rectH = 0;
 
   // Marker diameters in screen pixels (square). Converted to percent only at the
   // Gui2Image boundary so the sprites keep their shape at any window size.

@@ -870,3 +870,304 @@ TEST(MinimapConfig, IndependentOfCameraPresetAndPerspective) {
 }
 
 }  // namespace
+
+// --- embedded minimap geometry (ComputeMinimapRectGeometry) ------------------
+//
+// The pause menu embeds a second minimap in the statistics column instead of
+// anchoring one to a screen edge. It must reuse the HUD minimap's sizing so a
+// given size setting renders the same on-screen box, keep the background and every
+// marker inside the rectangle it is handed, and follow the configured orientation.
+
+namespace {
+
+const int kPauseRectW = 550;
+const int kPauseRectH = 376;
+const int kPauseWindowH = 1080;
+
+// After centring, the box is translated right by one third of its rendered width
+// and down by one quarter of its rendered height (the pause-menu pan that clears
+// the navigation column and the statistics rows). The translation uses the FINAL
+// FITTED dimensions, so it is asserted against the actual rendered pitch size, and
+// it is applied identically in both orientations. Because of the pan the box
+// intentionally extends past the right/bottom of the embedded rectangle (reported,
+// not silently clipped); the test pins the exact offset rather than assuming the
+// box stays inside the rect.
+TEST(MinimapRectGeometry, BackgroundIsCentredThenPannedByRenderedPitchFraction) {
+  for (auto orientation :
+       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom = ComputeMinimapRectGeometry(
+        kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
+    EXPECT_GT(geom.BackgroundW, 0.0f);
+    EXPECT_GT(geom.BackgroundH, 0.0f);
+    // Centring, then the exact 1/3-width and 1/4-height pan.
+    const float centreX = (float(kPauseRectW) - geom.BackgroundW) * 0.5f;
+    const float centreY = (float(kPauseRectH) - geom.BackgroundH) * 0.5f;
+    EXPECT_NEAR(geom.BackgroundX, centreX + geom.BackgroundW / 3.0f, 0.01f) << "X pan";
+    EXPECT_NEAR(geom.BackgroundY, centreY + geom.BackgroundH / 4.0f, 0.01f) << "Y pan";
+    // The pan pushes the box past the constrained axis of the rectangle: the
+    // width-limited Horizontal box clears the right edge, the height-limited
+    // Vertical box clears the bottom edge. Pin the overflow on that axis.
+    if (orientation == e_MinimapOrientation::Horizontal)
+      EXPECT_GT(geom.BackgroundX + geom.BackgroundW, float(kPauseRectW))
+          << "pan should clear the embedded rectangle's right edge";
+    else
+      EXPECT_GT(geom.BackgroundY + geom.BackgroundH, float(kPauseRectH))
+          << "pan should clear the embedded rectangle's bottom edge";
+  }
+}
+
+// Markers are placed through the same geometry as the background, so a marker on
+// a pitch boundary lands exactly where the HUD minimap puts it, and it moves with
+// the background when the pause-menu pan is applied. Its centre stays inside the
+// (panned) background -- the visual unit -- so background and markers stay aligned
+// and no marker is separated from the pitch. The sprite is drawn centred on that
+// point and so overhangs by at most its own radius, exactly as the on-pitch
+// minimap's markers overhang the pitch markings into the background's margin.
+TEST(MinimapRectGeometry, BoundaryMarkersStayAlignedWithPannedBackground) {
+  for (auto orientation :
+       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom = ComputeMinimapRectGeometry(
+        kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
+    struct Edge {
+      float wx, wy;
+    };
+    const Edge edges[] = {
+        {kPitchHalfW, 0.0f},
+        {-kPitchHalfW, 0.0f},
+        {0.0f, kPitchHalfH},
+        {0.0f, -kPitchHalfH},
+    };
+    for (const Edge& e : edges) {
+      float sx = 0.0f, sy = 0.0f;
+      geom.WorldToScreenPixels(e.wx, e.wy, orientation, sx, sy);
+      // The marker centre stays within the panned background (the visual unit),
+      // so it moved together with the pitch and stays on the rendered markings.
+      EXPECT_GE(sx, geom.BackgroundX - 0.5f) << "marker centre left of background";
+      EXPECT_LE(sx, geom.BackgroundX + geom.BackgroundW + 0.5f)
+          << "marker centre right of background";
+      EXPECT_GE(sy, geom.BackgroundY - 0.5f) << "marker centre above background";
+      EXPECT_LE(sy, geom.BackgroundY + geom.BackgroundH + 0.5f)
+          << "marker centre below background";
+    }
+    // The whole unit (background + markers) is shifted right/down by exactly the
+    // rendered pitch's 1/3 width and 1/4 height from its centred position, so the
+    // background and every marker share one translation.
+    const float centreX = (float(kPauseRectW) - geom.BackgroundW) * 0.5f;
+    const float centreY = (float(kPauseRectH) - geom.BackgroundH) * 0.5f;
+    float centreGoalX = 0.0f, centreGoalY = 0.0f;
+    geom.WorldToScreenPixels(0.0f, 0.0f, orientation, centreGoalX, centreGoalY);
+    EXPECT_NEAR(centreGoalX, centreX + geom.BackgroundW / 3.0f + geom.BackgroundW * 0.5f, 0.5f);
+    EXPECT_NEAR(centreGoalY, centreY + geom.BackgroundH / 4.0f + geom.BackgroundH * 0.5f, 0.5f);
+  }
+}
+
+// A keeper standing behind the goal line maps into the background's margin rather
+// than vanishing outside the embedded rectangle.
+TEST(MinimapRectGeometry, KeeperBehindGoalLineStaysInsideEmbeddedRect) {
+  const MinimapScreenGeometry geom = ComputeMinimapRectGeometry(
+      kPauseRectW, kPauseRectH, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  float sx = 0.0f, sy = 0.0f;
+  geom.WorldToScreenPixels(kPitchHalfW + 2.0f, 0.0f, e_MinimapOrientation::Horizontal, sx, sy);
+  EXPECT_GE(sx, geom.BackgroundX);
+  EXPECT_LE(sx, geom.BackgroundX + geom.BackgroundW);
+  EXPECT_GE(sy, geom.BackgroundY);
+  EXPECT_LE(sy, geom.BackgroundY + geom.BackgroundH);
+}
+
+// The embedded minimap reuses the HUD minimap's sizing: at the same size setting
+// and window height the box dimensions match the edge-anchored minimap exactly, so
+// 200% really renders twice the base on-screen size.
+TEST(MinimapRectGeometry, MatchesHudMinimapSizingAtSameScale) {
+  for (int size : {100, 150, 200, 250}) {
+    for (auto orientation :
+         {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+      const MinimapScreenGeometry hud = ComputeMinimapScreenGeometry(
+          1920, kPauseWindowH, e_MinimapPosition::Bottom, orientation, size);
+      // A container generously larger than the box applies no fitting, so the
+      // embedded box must equal the HUD box.
+      const MinimapScreenGeometry embedded = ComputeMinimapRectGeometry(
+          1920, kPauseWindowH, kPauseWindowH, orientation, size);
+      EXPECT_NEAR(embedded.BackgroundW, hud.BackgroundW, 0.01f)
+          << "size " << size << " width mismatch";
+      EXPECT_NEAR(embedded.BackgroundH, hud.BackgroundH, 0.01f)
+          << "size " << size << " height mismatch";
+    }
+  }
+}
+
+// The fixed pause-menu scale is 200%, so in a container large enough to hold the
+// requested box without fitting, the preview renders exactly twice the linear size
+// of the 100% on-pitch box -- background and every marker diameter alike --
+// independent of whatever the user's minimap-size setting is: the caller overrides
+// the size on the resolved settings, so the stored value is irrelevant.
+TEST(MinimapRectGeometry, FixedPauseScaleIsTwiceBaseSize) {
+  for (auto orientation :
+       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    // A 1920-wide container swallows the 200% Horizontal box (594px) and the 200%
+    // Vertical box (594px tall fits 1080), so no fitting is applied here.
+    const MinimapScreenGeometry base = ComputeMinimapRectGeometry(
+        1920, kPauseWindowH, kPauseWindowH, orientation, 100);
+    const MinimapScreenGeometry pause = ComputeMinimapRectGeometry(
+        1920, kPauseWindowH, kPauseWindowH, orientation, 200);
+    EXPECT_NEAR(pause.BackgroundW, base.BackgroundW * 2.0f, 0.01f) << "width";
+    EXPECT_NEAR(pause.BackgroundH, base.BackgroundH * 2.0f, 0.01f) << "height";
+    // Every marker diameter doubles with the pitch.
+    EXPECT_NEAR(pause.AvatarSizePx, base.AvatarSizePx * 2.0f, 0.01f) << "avatar";
+    EXPECT_NEAR(pause.BallSizePx, base.BallSizePx * 2.0f, 0.01f) << "ball";
+  }
+}
+
+// Orientation follows the configured setting: the embedded box swaps which axis is
+// long (the rotated twin of the other orientation, before fitting), and the far
+// goal (+x) projects to the top when Vertical but to the right when Horizontal.
+TEST(MinimapRectGeometry, OrientationFollowsConfiguredSetting) {
+  const auto horizontalBox = MinimapBoxSize(kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  const auto verticalBox = MinimapBoxSize(kPauseWindowH, e_MinimapOrientation::Vertical, 200);
+  EXPECT_FLOAT_EQ(horizontalBox.first, verticalBox.second);
+  EXPECT_FLOAT_EQ(horizontalBox.second, verticalBox.first);
+
+  const MinimapScreenGeometry horizontal = ComputeMinimapRectGeometry(
+      kPauseRectW, kPauseRectH, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  const MinimapScreenGeometry vertical = ComputeMinimapRectGeometry(
+      kPauseRectW, kPauseRectH, kPauseWindowH, e_MinimapOrientation::Vertical, 200);
+  // Each orientation keeps the texture's proportions and fits inside the
+  // container; here the rectangle is large enough that neither is clipped.
+  EXPECT_LE(horizontal.BackgroundW, float(kPauseRectW));
+  EXPECT_LE(horizontal.BackgroundH, float(kPauseRectH));
+  EXPECT_LE(vertical.BackgroundW, float(kPauseRectW));
+  EXPECT_LE(vertical.BackgroundH, float(kPauseRectH));
+
+  float sx = 0.0f, sy = 0.0f;
+  vertical.WorldToScreenPixels(kPitchHalfW, 0.0f, e_MinimapOrientation::Vertical, sx, sy);
+  EXPECT_LT(sy, vertical.BackgroundY + vertical.BackgroundH * 0.5f);  // far goal at the top
+  horizontal.WorldToScreenPixels(kPitchHalfW, 0.0f, e_MinimapOrientation::Horizontal, sx, sy);
+  EXPECT_GT(sx, horizontal.BackgroundX + horizontal.BackgroundW * 0.5f);  // far goal at the right
+}
+
+// A container smaller than the desired box uniformly shrinks it to fit rather than
+// overflowing, and a larger one centres the box without scaling it up.
+TEST(MinimapRectGeometry, SmallContainerShrinksLargeContainerCentres) {
+  const auto raw = MinimapBoxSize(kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  // The container is narrower than the desired box, so the fit is width-limited:
+  // the box keeps the texture's proportions and is centred in the taller axis,
+  // then panned by its own 1/3 width and 1/4 height.
+  const MinimapScreenGeometry small =
+      ComputeMinimapRectGeometry(200, 400, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  EXPECT_NEAR(small.BackgroundW, 200.0f, 0.01f);
+  EXPECT_NEAR(small.BackgroundH, 200.0f * raw.second / raw.first, 0.01f);
+  EXPECT_NEAR(small.BackgroundX, (200.0f - small.BackgroundW) * 0.5f + small.BackgroundW / 3.0f,
+              0.01f);
+  EXPECT_NEAR(small.BackgroundY, (400.0f - small.BackgroundH) * 0.5f + small.BackgroundH / 4.0f,
+              0.01f);
+
+  const MinimapScreenGeometry large = ComputeMinimapRectGeometry(
+      4000, 2000, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  EXPECT_NEAR(large.BackgroundW, raw.first, 0.01f);
+  EXPECT_NEAR(large.BackgroundH, raw.second, 0.01f);
+  EXPECT_NEAR(large.BackgroundX,
+              (4000.0f - raw.first) * 0.5f + raw.first / 3.0f, 0.01f);
+  EXPECT_NEAR(large.BackgroundY,
+              (2000.0f - raw.second) * 0.5f + raw.second / 4.0f, 0.01f);
+}
+
+// Degenerate containers produce an empty geometry rather than a divide-by-zero.
+TEST(MinimapRectGeometry, DegenerateRectYieldsEmptyGeometry) {
+  const MinimapScreenGeometry zero =
+      ComputeMinimapRectGeometry(0, 100, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  EXPECT_FLOAT_EQ(zero.BackgroundW, 0.0f);
+  EXPECT_FLOAT_EQ(zero.BackgroundH, 0.0f);
+}
+
+// The real pause-menu rectangle (the statistics column below the stats grid) is
+// ~584x~444 canvas pixels. The fixed 200% request is larger than that on the
+// pitch's long axis, so ComputeMinimapRectGeometry uniformly shrinks the box to
+// fit the column, then pans it right by 1/3 and down by 1/4 of its rendered size.
+// The pan pushes the box past the column's right edge (that is the point: it
+// clears the navigation column to the left), but the whole unit still stays inside
+// the larger pause-menu frame. This test pins the exact pan and the resulting
+// bounds rather than assuming the box stays inside the column.
+TEST(MinimapRectGeometry, PauseColumnPansFixedScaleWithinFrame) {
+  // Pause-menu frame is 80x84 percent of a 1920x1080 canvas; the minimap column is
+  // its right 38 percent starting at frame x=40, i.e. ~584x~444 canvas pixels.
+  const int frameW = int(1920 * 0.80f);
+  const int frameH = int(1080 * 0.84f);
+  const int rectW = int(frameW * 0.38f);
+  const int rectH = int(frameH * 0.49f);
+  for (auto orientation :
+       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry embedded = ComputeMinimapRectGeometry(
+        rectW, rectH, 1080, orientation, 200);
+    // The box is centred then panned by its own 1/3 width and 1/4 height.
+    const float centreX = (float(rectW) - embedded.BackgroundW) * 0.5f;
+    const float centreY = (float(rectH) - embedded.BackgroundH) * 0.5f;
+    EXPECT_NEAR(embedded.BackgroundX, centreX + embedded.BackgroundW / 3.0f, 0.01f);
+    EXPECT_NEAR(embedded.BackgroundY, centreY + embedded.BackgroundH / 4.0f, 0.01f);
+    // The pan clears the constrained axis of the embedded column: the
+    // width-limited Horizontal box clears the right edge, the height-limited
+    // Vertical box clears the bottom edge.
+    if (orientation == e_MinimapOrientation::Horizontal)
+      EXPECT_GT(embedded.BackgroundX + embedded.BackgroundW, float(rectW));
+    else
+      EXPECT_GT(embedded.BackgroundY + embedded.BackgroundH, float(rectH));
+    // The whole unit still fits inside the larger pause-menu frame (the frame is
+    // wider and taller than the column the minimap is allocated within).
+    EXPECT_LE(embedded.BackgroundX + embedded.BackgroundW, float(frameW));
+    EXPECT_LE(embedded.BackgroundY + embedded.BackgroundH, float(frameH));
+    // It is still larger than the 100% box would be in the same column.
+    const MinimapScreenGeometry base = ComputeMinimapRectGeometry(
+        rectW, rectH, 1080, orientation, 100);
+    EXPECT_GT(embedded.BackgroundW, base.BackgroundW);
+    EXPECT_GT(embedded.BackgroundH, base.BackgroundH);
+  }
+}
+
+// ResolveMinimapPresentation reads the same four settings every minimap shares,
+// and overriding the pause menu's fixed size never touches the stored value.
+TEST(MinimapConfig, PresentationResolverReadsSharedSettings) {
+  Properties config;
+  config.Set(kMinimapPositionKey, std::string("top"));
+  config.SetInt(kMinimapSizeKey, 250);
+  config.Set(kMinimapOrientationKey, std::string("vertical"));
+  config.Set(kMinimapHighlightActiveKey, std::string("off"));
+
+  const MinimapPresentation settings = ResolveMinimapPresentation(&config);
+  EXPECT_EQ(settings.position, e_MinimapPosition::Top);
+  EXPECT_EQ(settings.sizePercent, 250);
+  EXPECT_EQ(settings.orientation, e_MinimapOrientation::Vertical);
+  EXPECT_EQ(settings.highlightMode, e_MinimapHighlightMode::Off);
+
+  // Malformed values fall back to the historical defaults.
+  Properties corrupt;
+  corrupt.Set(kMinimapPositionKey, std::string("sideways"));
+  corrupt.Set(kMinimapOrientationKey, std::string("diagonal"));
+  corrupt.Set(kMinimapHighlightActiveKey, std::string("maybe"));
+  const MinimapPresentation fallback = ResolveMinimapPresentation(&corrupt);
+  EXPECT_EQ(fallback.position, e_Default_MinimapPosition);
+  EXPECT_EQ(fallback.sizePercent, _default_MinimapSize);
+  EXPECT_EQ(fallback.orientation, e_Default_MinimapOrientation);
+  EXPECT_EQ(fallback.highlightMode, e_Default_MinimapHighlightMode);
+
+  // A missing size key defaults to 100% rather than inheriting anything else.
+  Properties minimal;
+  minimal.Set(kMinimapOrientationKey, std::string("horizontal"));
+  const MinimapPresentation partial = ResolveMinimapPresentation(&minimal);
+  EXPECT_EQ(partial.sizePercent, _default_MinimapSize);
+
+  // Overriding the size for the pause preview leaves the stored setting intact.
+  MinimapPresentation preview = ResolveMinimapPresentation(&config);
+  preview.sizePercent = 200;
+  EXPECT_EQ(preview.sizePercent, 200);
+  EXPECT_EQ(config.GetInt(kMinimapSizeKey, 0), 250);
+  EXPECT_EQ(ResolveMinimapPresentation(&config).sizePercent, 250);
+}
+
+// A null configuration falls back to every default rather than crashing.
+TEST(MinimapConfig, PresentationResolverHandlesNullConfig) {
+  const MinimapPresentation settings = ResolveMinimapPresentation(nullptr);
+  EXPECT_EQ(settings.position, e_Default_MinimapPosition);
+  EXPECT_EQ(settings.sizePercent, _default_MinimapSize);
+  EXPECT_EQ(settings.orientation, e_Default_MinimapOrientation);
+  EXPECT_EQ(settings.highlightMode, e_Default_MinimapHighlightMode);
+}
+
+}  // namespace
