@@ -18,6 +18,29 @@ const int kXboxLeftTriggerBinding = stickinput::EncodeAxisBinding(2, 1);
 const int kXboxLeftTriggerBinding = stickinput::EncodeAxisBinding(4, 1);
 #endif
 
+// Right analog stick axes. SDL numbers raw joystick axes per backend: XInput /
+// HIDAPI devices (Xbox, PlayStation, Switch) use 2 = RX, 3 = RY, while Linux's
+// evdev layer moves the triggers onto 2/3 and the right stick onto 3/4. Older
+// DirectInput pads (Logitech) expose the right stick as rotation axes 2/3.
+// Opening devices through SDL_GameController would remove this guesswork (see
+// docs/gap-list.md).
+void RightStickAxes(e_ControllerType type, int* xAxis, int* yAxis) {
+  if (type == e_ControllerType_LogitechDirectInput) {
+    *xAxis = 2;
+    *yAxis = 3;
+    return;
+  }
+#if defined(__linux__)
+  if (type == e_ControllerType_Xbox) {
+    *xAxis = 3;
+    *yAxis = 4;
+    return;
+  }
+#endif
+  *xAxis = 2;
+  *yAxis = 3;
+}
+
 }  // namespace
 
 HIDGamepad::HIDGamepad(int deviceIndex, int gamepadID)
@@ -296,6 +319,21 @@ Vector3 HIDGamepad::GetDirection() {
   if (invertVertical)
     inputDirection.coords[1] = -inputDirection.coords[1];
   return stickinput::ApplyRadialDeadzone(inputDirection, stickDeadzone);
+}
+
+Vector3 HIDGamepad::GetRightStick() {
+  int xAxis = 2;
+  int yAxis = 3;
+  RightStickAxes(controllerType, &xAxis, &yAxis);
+  Vector3 stick;
+  // Device convention: y grows downward (up is negative), the gameplay
+  // convention is screen-up positive, so flip it. invertVertical mirrors the
+  // left stick's handling.
+  stick.coords[0] = UserEventManager::GetInstance().GetJoystickAxis(gamepadID, xAxis, false);
+  stick.coords[1] = -UserEventManager::GetInstance().GetJoystickAxis(gamepadID, yAxis, false);
+  if (invertVertical)
+    stick.coords[1] = -stick.coords[1];
+  return stickinput::ApplyRadialDeadzone(stick, stickDeadzone);
 }
 
 void HIDGamepad::SetRumble(float low_frequency, float high_frequency, unsigned int duration_ms) {

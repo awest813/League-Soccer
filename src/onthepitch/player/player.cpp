@@ -16,6 +16,7 @@
 
 #include "../../main.hpp"
 #include "../../utils.hpp"
+#include "../camerapresets.hpp"
 #include "../gameplaytuning.hpp"
 #include "../match.hpp"
 #include "../team.hpp"
@@ -37,6 +38,7 @@ Player::Player(Team* team, PlayerData* playerData)
   SetDesiredTimeToBall_ms(0);
   manMarkingID = -1;
   buf_nameCaption = "...";
+  indicatorScale = 1.0f;
   buf_debugCaption = "debug";
   nameCaption = nullptr;
   debugCaption = nullptr;
@@ -98,6 +100,7 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode,
 
   buf_nameCaptionShowCondition = false;
   buf_debugCaptionShowCondition = false;
+  buf_humanControlledActiveCondition = false;
   if (GetDebugMode() != e_DebugMode_Off)
     buf_nameCaptionShowCondition = true;
   if (GetDebugMode() != e_DebugMode_Off)
@@ -108,6 +111,7 @@ void Player::Activate(boost::intrusive_ptr<Node> humanoidSourceNode,
                       1, 2.0, playerData->GetLastName());
   nameCaption->SetTransparency(0.3f);
   GetMenuTask()->GetWindowManager()->GetRoot()->AddView(nameCaption);
+  ApplyIndicatorFontSize();
   debugCaption = new Gui2Caption(GetMenuTask()->GetWindowManager(),
                                  "game_player_debug_" + int_to_str(id), 0, 0, 1, 1.6, "debug");
   GetMenuTask()->GetWindowManager()->GetRoot()->AddView(debugCaption);
@@ -395,10 +399,13 @@ void Player::PreparePutBuffers(unsigned long snapshotTime_ms) {
   PlayerBase::PreparePutBuffers(snapshotTime_ms);
 
   if (GetDebugMode() == e_DebugMode_Off) {
-    buf_nameCaptionShowCondition = team->IsHumanControlled(id);
-    if (team->GetHumanGamerCount() == 0)
-      buf_nameCaptionShowCondition = team->GetDesignatedTeamPossessionPlayer() == this;
+    buf_nameCaptionShowCondition = IsNameIndicatorActive();
   }
+  // Snapshot the CPU-active distinction for the graphics thread (the minimap's
+  // "On, except CPU" mode). Computed here on the game thread from live selection /
+  // possession state, then published via FetchPutBuffers, exactly like the
+  // indicator visibility above.
+  buf_humanControlledActiveCondition = IsHumanControlledActive();
   e_PlayerColor playerColor = team->GetPlayerColor(id);
   switch (playerColor) {
     case e_PlayerColor_Green:
@@ -447,12 +454,55 @@ void Player::FetchPutBuffers(unsigned long putTime_ms) {
 
   fetchedbuf_nameCaptionShowCondition = buf_nameCaptionShowCondition;
   fetchedbuf_debugCaptionShowCondition = buf_debugCaptionShowCondition;
+  fetchedbuf_humanControlledActiveCondition = buf_humanControlledActiveCondition;
   fetchedbuf_nameCaption = buf_nameCaption;
   fetchedbuf_debugCaption = buf_debugCaption;
   fetchedbuf_nameCaptionPos = buf_nameCaptionPos;
   fetchedbuf_debugCaptionPos = buf_debugCaptionPos;
   fetchedbuf_playerColor = buf_playerColor;
   fetchedbuf_debugCaptionColor = buf_debugCaptionColor;
+}
+
+float Player::IndicatorFontTargetScale() const {
+  // Snap the stored percentage to the nearest supported step, so an out-of-range
+  // or hand-edited config value still lands on one of the five discrete sizes.
+  const float rawPercent = GetConfiguration()->GetReal("camera_player_indicator_font_size", 100.0f);
+  const float percent = std::clamp(rawPercent, 100.0f, 300.0f);
+  const int position =
+      CameraPlayerIndicatorPositionFromPercent(std::round(percent / 50.0f) * 50.0f);
+  return CameraPlayerIndicatorScale(position);
+}
+
+bool Player::IsNameIndicatorActive() const {
+  if (GetDebugMode() != e_DebugMode_Off)
+    return true;
+  if (team->GetHumanGamerCount() == 0)
+    return team->GetDesignatedTeamPossessionPlayer() == this;
+  return team->IsHumanControlled(id);
+}
+
+bool Player::IsHumanControlledActive() const {
+  // Only a team with no human gamers has a CPU-controlled active player: its
+  // designated possession player (the very player whose name indicator the
+  // possession fallback in IsNameIndicatorActive turns on). On a team with human
+  // gamers every active player is human-controlled, so this is false -- the CPU
+  // exception must never suppress a human-controlled player.
+  if (team->GetHumanGamerCount() != 0)
+    return false;
+  return team->GetDesignatedTeamPossessionPlayer() == this;
+}
+
+void Player::ApplyIndicatorFontSize() {
+  const float scale = IndicatorFontTargetScale();
+
+  // Scale the above-player name caption about its top-left origin. Put2D centers
+  // it on the cursor using the live w/h, so the enlarged text stays centered and
+  // grows upward. At 100% (scale 1.0) the size is the original 1 x 2.0.
+  if (nameCaption) {
+    nameCaption->SetSize(scale, 2.0f * scale);
+    nameCaption->Redraw();
+  }
+  indicatorScale = scale;
 }
 
 void Player::Put2D() {
@@ -495,6 +545,9 @@ void Player::Put2D() {
   }
 
   if (fetchedbuf_nameCaptionShowCondition) {
+    // Pick up a live Player Indicator Font Size change from the camera page.
+    if (std::fabs(IndicatorFontTargetScale() - indicatorScale) > 1e-4f)
+      ApplyIndicatorFontSize();
     // Vector3 captionPos3D = fetchedbuf_nameCaptionPos;
     // Vector3 captionPos2D = GetProjectedCoord(captionPos3D, match->GetCamera());
     Vector3 captionPos3D =

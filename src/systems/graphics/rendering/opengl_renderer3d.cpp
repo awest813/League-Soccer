@@ -629,6 +629,7 @@ bool OpenGLRenderer3D::CreateContext(int width, int height, int bpp, bool fullsc
   LoadShader("zphase", "media/shaders/zphase");
   LoadShader("postprocess", "media/shaders/postprocess");
   LoadShader("overlay", "media/shaders/overlay");
+  LoadShader("transparent", "media/shaders/transparent");
 
   currentShader = shaders.begin();
 
@@ -892,6 +893,14 @@ GLenum GetGLBlendingFunction(e_BlendingFunction blendingFunction) {
 
     case e_BlendingFunction_One:
       GLfunc = GL_ONE;
+      break;
+
+    case e_BlendingFunction_SrcAlpha:
+      GLfunc = GL_SRC_ALPHA;
+      break;
+
+    case e_BlendingFunction_OneMinusSrcAlpha:
+      GLfunc = GL_ONE_MINUS_SRC_ALPHA;
       break;
   }
 
@@ -2346,6 +2355,12 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     mapping.glBindAttribLocation(shader.programID, 0, "vertex");
     mapping.glBindFragDataLocation(shader.programID, 0, "stdout");
   }
+  if (name == "transparent") {
+    mapping.glBindAttribLocation(shader.programID, 0, "position");
+    mapping.glBindAttribLocation(shader.programID, 1, "normal");
+    mapping.glBindAttribLocation(shader.programID, 2, "texcoord");
+    mapping.glBindFragDataLocation(shader.programID, 0, "stdout");
+  }
 
   mapping.glLinkProgram(shader.programID);
 
@@ -2356,6 +2371,10 @@ void OpenGLRenderer3D::LoadShader(const std::string& name, const std::string& fi
     SetUniformInt("simple", "map_normal", 1);
     SetUniformInt("simple", "map_specular", 2);
     SetUniformInt("simple", "map_illumination", 3);
+  }
+  if (name == "transparent") {
+    SetUniformInt("transparent", "map_albedo", 0);
+    SetUniformInt("transparent", "map_depth", 3);
   }
   if (name == "ambient") {
     SetUniformInt("ambient", "map_albedo", 0);

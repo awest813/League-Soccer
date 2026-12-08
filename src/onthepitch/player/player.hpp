@@ -89,6 +89,46 @@ public:
   void Put2D();
   void Hide2D();
 
+  // Reads the Player Indicator Font Size from the configuration and resizes the
+  // above-player name caption accordingly. 100% preserves the original size.
+  void ApplyIndicatorFontSize();
+  // The scale the above-player caption should currently use (snapped to one of
+  // the five supported steps). Lets Put2D detect a live config change cheaply.
+  float IndicatorFontTargetScale() const;
+
+  // Whether this player currently has an above-player name indicator rendered on
+  // the pitch. This is the single source of truth for that visibility: it is the
+  // exact condition Player::PreparePutBuffers uses to drive the caption (and the
+  // one Player::Put2D draws from), so the minimap and any other consumer can reuse
+  // it instead of re-deriving the rule. A player is highlighted when a human gamer
+  // currently controls it, or -- on a team with no human gamers (a CPU side) -- when
+  // it is that team's designated possession player. In AI-debug mode every player is
+  // highlighted (matching the constructor's always-on caption).
+  bool IsNameIndicatorActive() const;
+
+  // The graphics-thread-safe view of the above-player indicator: the double-buffered
+  // value that Player::Put2D actually renders the caption from this frame. The live
+  // IsNameIndicatorActive() reads game-thread state (human-gamer selection, the
+  // designated possession player) and must not be touched from the graphics thread;
+  // this accessor returns the snapshot published by FetchPutBuffers, so the minimap
+  // -- which draws on the graphics thread inside Match::Put -- can highlight exactly
+  // the players whose name captions are rendered, without a data race.
+  bool IsNameIndicatorShown() const { return fetchedbuf_nameCaptionShowCondition; }
+
+  // Whether this player is a CPU-controlled *active* player: one whose above-player
+  // name indicator is driven by the CPU side's designated possession player rather
+  // than by a human gamer's selection. This is the CPU opponent's "selected" player
+  // that the minimap's "On, except CPU" mode suppresses. It reuses the same
+  // game-state predicates as IsNameIndicatorActive(), split out so the two can be
+  // told apart without re-deriving active-player status.
+  bool IsHumanControlledActive() const;
+
+  // The graphics-thread-safe snapshot of IsHumanControlledActive(), published by
+  // FetchPutBuffers alongside IsNameIndicatorShown(). The minimap draws on the
+  // graphics thread and must not read live selection/possession state, so the CPU
+  // distinction is double-buffered exactly like the indicator visibility.
+  bool IsHumanControlledActiveShown() const { return fetchedbuf_humanControlledActiveCondition; }
+
   void GiveYellowCard(unsigned long giveTime_ms) {
     cards++;
     cardEffectiveTime_ms = giveTime_ms;
@@ -129,6 +169,7 @@ protected:
 
   bool buf_nameCaptionShowCondition;
   bool buf_debugCaptionShowCondition;
+  bool buf_humanControlledActiveCondition;
   std::string buf_nameCaption;
   std::string buf_debugCaption;
   Vector3 buf_nameCaptionPos;
@@ -138,6 +179,7 @@ protected:
 
   bool fetchedbuf_nameCaptionShowCondition;
   bool fetchedbuf_debugCaptionShowCondition;
+  bool fetchedbuf_humanControlledActiveCondition;
   std::string fetchedbuf_nameCaption;
   std::string fetchedbuf_debugCaption;
   Vector3 fetchedbuf_nameCaptionPos;
@@ -147,6 +189,8 @@ protected:
 
   Gui2Caption* nameCaption;
   Gui2Caption* debugCaption;
+
+  float indicatorScale;
 
   std::shared_ptr<MenuTask> menuTask;
 

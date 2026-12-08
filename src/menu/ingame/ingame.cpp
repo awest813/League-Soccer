@@ -11,10 +11,34 @@
 #include "main.hpp"
 #include "onthepitch/match.hpp"
 #include "onthepitch/matchclock.hpp"
+#include "radar.hpp"
 #include "replaymenu.hpp"
 #include "utils/localization.hpp"
 
 using namespace blunted;
+
+namespace {
+
+// Fixed scale of the pause-menu minimap, expressed as the equivalent Camera & HUD
+// size setting. It is deliberately a constant: the pause menu always previews the
+// minimap at this size and never reads or writes the user's own minimap-size
+// setting, which keeps governing the on-pitch HUD minimap. 200% doubles the base
+// on-pitch box; because the embedded rectangle is finite, ComputeMinimapRectGeometry
+// uniformly shrinks the pitch background to fit (width-limited for Horizontal,
+// height-limited for Vertical), so the rendered background is somewhat under 200%
+// while every marker diameter stays at the full 200% (marker sizes derive from the
+// window height and this scale, not from the fitted box).
+const int kPauseMinimapSizePercent = 200;
+
+// Placement of the pause-menu minimap, in frame-relative percent. It fills the
+// right-hand column directly below the match-statistics grid and stops short of
+// the footer hint, so it never overlaps the stats or the navigation column.
+const float kPauseMinimapX = 40.0f;
+const float kPauseMinimapY = 29.0f;
+const float kPauseMinimapW = 38.0f;
+const float kPauseMinimapH = 49.0f;
+
+}  // namespace
 
 IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pageData)
     : Gui2Page(windowManager, pageData) {
@@ -94,6 +118,44 @@ IngamePage::IngamePage(Gui2WindowManager* windowManager, const Gui2PageData& pag
       new Gui2Caption(windowManager, "s_s2", 0, 0, 12, 3, int_to_str(md->GetShots(1))), 3, 2);
   statsGrid->UpdateLayout(0.5);
   statsGrid->Show();
+
+  // MINIMAP PREVIEW (Right side, below the statistics). A second Gui2Radar
+  // instance embedded in this frame: the on-pitch radar stays parented to the
+  // window root and is hidden while the pause menu is up, so this instance draws
+  // the same live match positions in the space the statistics leave free. It
+  // inherits orientation and active-player highlighting from the shared Camera &
+  // HUD settings, but always renders at a fixed 100% scale that is independent of
+  // (and never written back to) the user's minimap-size setting.
+  //
+  // The preview is optional: the "Pause menu minimap" Camera & HUD setting decides
+  // whether it is built at all. When disabled we simply skip construction, leaving
+  // this area of the frame empty (no other element is moved or resized to fill it).
+  // It defaults to On, so existing users keep the current behaviour.
+  if (ResolveMinimapPauseMenu(GetConfiguration())) {
+    MinimapPresentation pauseMinimapSettings = ResolveMinimapPresentation(GetConfiguration());
+    pauseMinimapSettings.sizePercent = kPauseMinimapSizePercent;
+
+    int frameX = 0, frameY = 0, frameW = 0, frameH = 0;
+    windowManager->GetViewRect(frame, frameX, frameY, frameW, frameH);
+    const int minimapX = frameX + int(round(frameW * kPauseMinimapX * 0.01f));
+    const int minimapY = frameY + int(round(frameH * kPauseMinimapY * 0.01f));
+    const int minimapW = int(round(frameW * kPauseMinimapW * 0.01f));
+    const int minimapH = int(round(frameH * kPauseMinimapH * 0.01f));
+
+    Gui2Radar* minimap = new Gui2Radar(
+        windowManager, "ingame_minimap", kPauseMinimapX, kPauseMinimapY, kPauseMinimapW,
+        kPauseMinimapH, match, md->GetTeamData(0)->GetColor1(), md->GetTeamData(0)->GetColor2(),
+        md->GetTeamData(1)->GetColor1(), md->GetTeamData(1)->GetColor2());
+    frame->AddView(minimap);
+    minimap->EmbedInRect(minimapX, minimapY, minimapW, minimapH);
+    minimap->ApplySettings(pauseMinimapSettings.position, pauseMinimapSettings.sizePercent,
+                           pauseMinimapSettings.orientation, pauseMinimapSettings.highlightMode);
+    // The match is paused, so positions are frozen: one placement pass renders the
+    // current state. The instance (and every marker it owns) is destroyed with this
+    // page, so closing and reopening the menu rebuilds it from live state.
+    minimap->Put();
+    minimap->Show();
+  }
 
   // Navigation Grid (Left side)
   Gui2Grid* grid = new Gui2Grid(windowManager, "grid_ingame", 2, 12, 36, 80);

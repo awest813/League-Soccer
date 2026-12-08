@@ -19,6 +19,7 @@ Gui2Pulldown::Gui2Pulldown(Gui2WindowManager* windowManager, const std::string& 
   grid->Show();
 
   selectedEntry = 0;
+  maxVisibleRows = 5;  // default popup capacity; override with SetMaxVisibleRows()
 
   pulldownButton =
       new Gui2Button(windowManager, name + "_pulldownbutton", 0, 0, width_percent, 3, "tmp");
@@ -66,13 +67,17 @@ void Gui2Pulldown::ClearEntries() {
   pulldownButton->SetCaption("");
 }
 
+void Gui2Pulldown::SetMaxVisibleRows(int visibleRowCount) {
+  maxVisibleRows = std::max(1, visibleRowCount);
+}
+
 void Gui2Pulldown::PullDownOrUp() {
   if (pulledDown == false) {
     if (entries.empty())
       return;
     this->AddView(bg);
     this->AddView(grid);
-    grid->SetMaxVisibleRows(5);
+    grid->SetMaxVisibleRows(maxVisibleRows);
     grid->UpdateLayout(0.0, 0.0, 0.0, 0.0);
     entries.at(selectedEntry).button->SetFocus();
     float width, height, screenX, screenY;

@@ -132,11 +132,25 @@ void main(void) {
 
     float offset = -0.0002f;
     vec4 projectedFrag = lightViewProjectionMatrix * vec4(worldPosition, 1.0f);
+    // Receivers that project outside the light's orthographic frustum domain must not sample
+    // the shadow map: with CLAMP_TO_EDGE the sampler returns the edge texel (typically the
+    // clear depth 1.0), which turns the frustum boundary into a hard on/off shadow edge and,
+    // combined with the 16-tap PCF kernel crossing that edge, a thin noisy streak. Here we
+    // detect out-of-domain projections and treat them as fully lit (skip ALL shadow sampling).
+    // In-domain receivers take the original, unmodified PCF path below. No clamping is applied.
+    vec3 shadowCoord = projectedFrag.xyz / projectedFrag.w;
+    bool shadowCoordValid = !isnan(projectedFrag.w) && !isinf(projectedFrag.w) &&
+                            projectedFrag.w > 0.0f &&
+                            shadowCoord.x >= 0.0f && shadowCoord.x <= 1.0f &&
+                            shadowCoord.y >= 0.0f && shadowCoord.y <= 1.0f &&
+                            shadowCoord.z >= 0.0f && shadowCoord.z <= 1.0f;
+    if (shadowCoordValid) {
     for (int i = 0; i < poisson_size; i++) {
       vec2 rotatedOffset = rot * poisson[i];
       float lightOccluderDist = textureProj(map_shadow, projectedFrag + (vec4(rotatedOffset, 0, 0) / 1200.0f) + vec4(0, 0, offset, 0));
       shaded -= (1.0f - lightOccluderDist) * (1.0f / float(poisson_size));
     }
+    }  // end shadowCoordValid (out-of-frustum receivers stay fully lit: shaded remains 1.0)
 
     // nice debug
     //shaded = pow(texture2D(map_depth, texCoord * 1.1f + vec2(0.05, 0.05)).r, 3.0f) * 3.0f - 0.6f;

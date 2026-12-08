@@ -323,6 +323,9 @@ void Team::SelectPlayer(Player* player) {
       !IsHumanControlled(player->GetID()) && humanGamers.size() != 0 &&
       humanGamers.at(*switchPriority.begin())->GetLockedPlayerID() == -1) {  // already selected
     humanGamers.at(*switchPriority.begin())->SetSelectedPlayerID(player->GetID());
+    // Possession-driven automatic switch: the Player camera updates its
+    // destination without restarting an already-running transition.
+    match->NotifyAutoPlayerSwitch();
     switchPriority.push_back(*switchPriority.begin());
     switchPriority.pop_front();
     if (Verbose())
@@ -430,7 +433,7 @@ void Team::Process() {
             targetPlayer = GetBestPossessionPlayer();
           } else {
             targetPlayer = AI_GetBestSwitchTargetPlayer(
-                match, this, humanGamers.at(i)->GetHIDevice()->GetDirection());
+                match, this, humanGamers.at(i)->GetCameraRelativeDirection());
             if (!selectable(targetPlayer))
               targetPlayer = 0;
           }
@@ -438,8 +441,12 @@ void Team::Process() {
           if (targetPlayer) {
             targetPlayerID = targetPlayer->GetID();
           }
-          if (targetPlayerID != -1)
+          if (targetPlayerID != -1) {
             humanGamers.at(i)->SetSelectedPlayerID(targetPlayerID);
+            // User-initiated (button) switch: the Player camera restarts its
+            // transition from the current interpolated pose.
+            match->NotifyManualPlayerSwitch();
+          }
         }
       }
 

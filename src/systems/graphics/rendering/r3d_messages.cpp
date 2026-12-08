@@ -262,6 +262,48 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   renderer->SetTextureUnit(0);
   renderer->BindTexture(0);
 
+  // Forward alpha-blended pass. Geometry whose scene opacity is below 1
+  // (currently only the human-controlled player followed by the Player camera)
+  // was diverted out of the opaque deferred pass; composite it here over the
+  // finished background image. The still-active viewport is the view's, matching
+  // the postprocess pass, so gl_FragCoord maps to the depth texture the same way.
+  // When nothing is transparent this block is skipped and rendering is identical
+  // to the pre-feature path.
+  if (!buffer.transparentGeometry.empty()) {
+    renderer->UseShader("transparent");
+    renderer->SetMatrix("projectionMatrix", projectionMatrix);
+    renderer->SetMatrix("viewMatrix", viewMatrix);
+    renderer->SetUniformFloat("transparent", "contextWidth", (float)view.width);
+    renderer->SetUniformFloat("transparent", "contextHeight", (float)view.height);
+    renderer->SetUniformFloat("transparent", "contextX", (float)view.x);
+    renderer->SetUniformFloat("transparent", "contextY", (float)(height - (view.y + view.height)));
+    // The transparent set carries a single shared opacity (the followed player's
+    // body and hair), so one uniform drives the whole pass.
+    renderer->SetUniformFloat("transparent", "objectOpacity",
+                              buffer.transparentGeometry.front().alpha);
+
+    // Opaque depth buffer, sampled for the manual occlusion test in the shader.
+    renderer->SetTextureUnit(3);
+    renderer->BindTexture(view.gBuffer_DepthTexID);
+
+    renderer->SetCullingMode(e_CullingMode_Back);
+    renderer->SetBlendingMode(e_BlendingMode_On);
+    renderer->SetBlendingFunction(e_BlendingFunction_SrcAlpha, e_BlendingFunction_OneMinusSrcAlpha);
+    renderer->SetDepthTesting(false);  // occlusion is resolved in the shader
+    renderer->SetDepthMask(false);
+
+    renderer->RenderVertexBuffer(buffer.transparentGeometry, e_RenderMode_Diffuse);
+
+    // Restore the state the opaque/overlay passes expect.
+    renderer->SetBlendingMode(e_BlendingMode_Off);
+    renderer->SetDepthMask(true);
+    renderer->SetDepthTesting(true);
+    renderer->SetTextureUnit(3);
+    renderer->BindTexture(0);
+    renderer->SetTextureUnit(0);
+    renderer->BindTexture(0);
+  }
+
   // too slow
   // renderer->HDRCaptureOverallBrightness();
 
@@ -277,6 +319,7 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
   buffer.visibleGeometry.clear();
   buffer.visibleLights.clear();
   buffer.skyboxes.clear();
+  buffer.transparentGeometry.clear();
 
   return true;
 }

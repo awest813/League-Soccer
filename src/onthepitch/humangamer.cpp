@@ -37,6 +37,12 @@ int HumanGamer::GetSelectedPlayerID() const {
     return -1;
 }
 
+Vector3 HumanGamer::GetCameraRelativeDirection() const {
+  if (team && team->GetMatch())
+    return team->GetMatch()->CameraRelativeDirection(hid->GetDirection());
+  return hid->GetDirection();
+}
+
 void HumanGamer::SetSelectedPlayerID(int id) {
   if (id != -1 && lockedPlayerID != -1) {
     Player* locked = team->GetPlayer(lockedPlayerID);

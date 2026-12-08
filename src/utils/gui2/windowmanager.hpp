@@ -33,6 +33,12 @@ public:
   int GetHeightPixels(float percentage);
   float GetWidthPercent(int pixels);
   float GetHeightPercent(int pixels);
+  // The effective (letterbox-corrected) canvas size in pixels. Because margin is 0
+  // these equal the real window size, and they are the exact dimensions that
+  // GetCoordinates scales percent coordinates against, so geometry computed from
+  // them round-trips through SetPosition/SetSize without drift.
+  int GetWindowWidthPixels() const { return int(effectiveW); }
+  int GetWindowHeightPixels() const { return int(effectiveH); }
   float GetWidthPercentForHeight(float height_percent, float contentAspectRatio) const {
     assert(contentAspectRatio > 0.0f);
     return height_percent * contentAspectRatio / aspectRatio;
@@ -46,6 +52,11 @@ public:
                                               bool sceneRegister = false);
   void UpdateImagePosition(Gui2View* view) const;
   void RemoveImage(boost::intrusive_ptr<Image2D> image) const;
+
+  // A view's on-screen rectangle in canvas pixels, resolved from its derived
+  // (parent-summed) percent position and size. Use this to allocate a pixel area
+  // for content that is positioned inside a nested container.
+  void GetViewRect(const Gui2View* view, int& x, int& y, int& w, int& h) const;
 
   void BlackoutBackground(bool onOff);
 

@@ -33,8 +33,19 @@ public:
   virtual void ApplyForceAtRelativePosition(float force, const Vector3& direction,
                                             const Vector3& position);
 
+  // Per-object render opacity in [0,1]. 1 (the default) uses the normal opaque
+  // deferred path and is byte-for-byte identical to the pre-feature behaviour;
+  // values below 1 route the object to a separate forward alpha-blended pass
+  // (see GraphicsCamera / Renderer3DMessage_RenderView). This is plain per-
+  // instance state on the scene object, so it never mutates shared textures or
+  // materials. Written from the game thread, read from the graphics thread when
+  // the view is enqueued (a single float, so a one-frame lag is the worst case).
+  void SetOpacity(float opacity) { this->opacity = opacity; }
+  float GetOpacity() const { return opacity; }
+
 protected:
   boost::intrusive_ptr<Resource<GeometryData>> geometryData;
+  float opacity = 1.0f;
 };
 
 class IGeometryInterpreter : public Interpreter {

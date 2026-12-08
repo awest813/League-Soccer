@@ -22,6 +22,10 @@ public:
   void AddEntry(const std::string& caption, const std::string& name);
   void ClearEntries();
   void PullDownOrUp();
+  // Sets how many entries the opened popup shows at once before it scrolls.
+  // Defaults to 5; call before the first PullDownOrUp(). The popup is clamped
+  // to the screen, so a larger value simply shows more (or all) entries.
+  void SetMaxVisibleRows(int visibleRowCount);
   void SetSelected(int selectedEntry);
   // Selects the entry whose 'name' (the value passed to AddEntry) matches
   // 'name'. No-op if no matching entry is found.
@@ -39,6 +43,7 @@ protected:
 
   std::vector<PulldownEntry> entries;
   int selectedEntry;
+  int maxVisibleRows;
 
   Gui2Image* bg;
   Gui2Grid* grid;

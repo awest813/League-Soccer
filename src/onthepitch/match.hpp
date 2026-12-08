@@ -17,6 +17,7 @@
 #include "AIsupport/mentalimage.hpp"
 #include "ball.hpp"
 #include "base/circular_buffer.hpp"
+#include "cameraperspective.hpp"
 #include "framework/scheduler.hpp"
 #include "officials.hpp"
 #include "player/humanoid/animcollection.hpp"
@@ -216,7 +217,76 @@ public:
   void GetCameraParams(float& zoom, float& height, float& fov, float& angleFactor);
   void SetCameraParams(float zoom, float height, float fov, float angleFactor);
 
+  // Applies the current indicator font size from the configuration to the
+  // player-name HUD captions (used by the camera settings page on change).
+  void RefreshPlayerHUDIndicatorScale();
+  // Applies the current above-player indicator font size to every player's name
+  // caption (used by the camera settings page on change).
+  void RefreshPlayerIndicatorScale();
+  // Re-applies the persisted minimap position/size/orientation to the minimap
+  // (used by the camera settings page on change, mid-match).
+  void RefreshMinimapSettings();
+  // Re-reads the human-player opacity percentage from the configuration (used by
+  // the camera settings page on change, mid-match; no restart needed).
+  void RefreshHumanPlayerOpacity();
+  // Re-reads the player-camera turn-delay and short-turn-reaction settings from
+  // the configuration (used by the camera settings page on change, mid-match; no
+  // restart needed). They steer the ball-carrier camera facing stabilizer.
+  void RefreshPlayerCameraTurnSettings();
+
+  e_CameraPerspective GetCameraPerspective() const { return cameraPerspective; }
+  void SetCameraPerspective(e_CameraPerspective perspective) {
+    if (perspective == cameraPerspective)
+      return;
+    cameraPerspective = perspective;
+    // Leaving Player mode discards its transition/yaw state; entering it is a
+    // fresh activation (the Player branch re-initializes from the target).
+    ResetPlayerCamera();
+    cameraYawSerial++;  // held Player input references rebase on the change
+  }
+
+  // Convert a raw device-space direction (x = screen-right, y = screen-up) into a
+  // pitch/world-space direction using the active camera orientation. Identity for
+  // Broadcast (preserving its controls exactly); screen-relative for Vertical.
+  Vector3 CameraRelativeDirection(const Vector3& deviceDir) const;
+
   void UpdateIngameCamera();
+
+  // Per-frame: apply the configured opacity to the human-controlled player the
+  // Player camera follows, and restore full opacity on anyone else. No-op for
+  // other perspectives and when the setting is 100% (alpha 1 keeps the opaque
+  // deferred path, so rendering is unchanged).
+  void UpdateHumanPlayerOpacity();
+
+  // --- Player (third-person follow) camera ----------------------------------
+  // Resolves the locally controlled player (human gamer 0 of teams[0]) fresh
+  // every frame. Returns nullptr when nobody is selected or the selection is
+  // not an active player; the caller must never cache the pointer.
+  Player* GetPlayerCameraTarget();
+  // Right-stick deflection (device space, x = screen-right, y = screen-up) of
+  // the locally controlled gamer's device; zero for devices without a right
+  // stick. Used only by the Player camera's temporary manual override.
+  Vector3 GetPlayerCameraRightStick() const;
+  // Tag a pending selection change so the Player camera can pick the right
+  // transition. Manual (button) switches restart the blend from the current
+  // interpolated pose; automatic possession-driven switches only update the
+  // destination so repeated auto-switches never freeze the camera mid-blend.
+  void NotifyManualPlayerSwitch();
+  void NotifyAutoPlayerSwitch();
+  // Live camera yaw for the Player mode stable-input reference (Model C).
+  Quaternion GetCameraNodeOrientation() const { return cameraNodeOrientation; }
+  // Bumped whenever the camera basis is externally invalidated (player switch,
+  // perspective change) so per-controller input references can rebase.
+  unsigned int GetCameraYawSerial() const { return cameraYawSerial; }
+  // Whether the Player camera is currently in ball-carrier mode (the followed
+  // locally controlled player carries the ball), using the same debounced
+  // CarrierLatch the camera uses to pick its facing target. Only meaningful
+  // under the Player perspective; other perspectives never consult it. The
+  // movement-input path uses this to gate the stable-input reference (Model C)
+  // so a held direction is only frozen while actually carrying the ball.
+  bool IsPlayerCamCarrier() const { return playerCamCarrierLatch.carrier; }
+  // Full reset (match restart): discard transition, yaw and freeze state.
+  void ResetPlayerCamera();
 
   boost::intrusive_ptr<Camera> GetCamera() { return camera; }
   std::shared_ptr<AnimCollection> GetAnims() { return anims; }
@@ -322,6 +392,22 @@ protected:
   float cameraUserHeight;
   float cameraUserFOV;
   float cameraUserAngleFactor;
+  e_CameraPerspective cameraPerspective;
+
+  // Human-player opacity setting (percentage 0/25/50/75/100), read from config
+  // at match start and refreshed live by RefreshHumanPlayerOpacity. Applied to
+  // the followed player's body by UpdateHumanPlayerOpacity.
+  int humanPlayerOpacityPercent = _default_HumanPlayerOpacity;
+
+  // Player-camera ball-carrier turn behaviour, read from config at match start
+  // and refreshed live by RefreshPlayerCameraTurnSettings. Consumed each frame by
+  // the ball-carrier facing stabilizer (playerCamCarrierFacing):
+  //   turnDelay_ms     - how long a qualifying (>45 deg) turn stays pending before
+  //                      the camera accepts it (0 = accept immediately).
+  //   shortTurnImmediate - whether sub-threshold (<45 deg) turns are accepted
+  //                      immediately rather than ignored.
+  int playerCamTurnDelay_ms = _default_PlayerCameraTurnDelay;
+  bool playerCamShortTurnImmediate = _default_PlayerCameraShortTurnReaction != 0;
 
   std::shared_ptr<AnimCollection> anims;
 
@@ -399,6 +485,38 @@ protected:
   float cameraFOV;
   float cameraNearCap;
   float cameraFarCap;
+
+  // Player (third-person follow) camera state. Yaw and pitch are kept as
+  // explicit scalars so a future temporary user offset can be added without
+  // restructuring. All of this is only meaningful in e_CameraPerspective_Player.
+  bool playerCamInitialized = false;  // false => next frame is a fresh activation (snap)
+  radian playerCamYaw = 0.0f;         // currently RENDERED rig yaw (what the camera uses)
+  radian playerCamPitch = 0.0f;       // current smoothed elevation (angle from vertical)
+  Vector3 playerCamPosition;          // current smoothed rig position
+  float playerCamFOV = 40.0f;
+  bool playerCamBlending = false;            // an active transition to a (re)targeted pose
+  unsigned long playerCamBlendStart_ms = 0;  // match-clock time the transition began
+  Vector3 playerCamBlendFromPos;
+  radian playerCamBlendFromYaw = 0.0f;
+  radian playerCamBlendFromPitch = 0.0f;
+  bool playerCamPendingManualSwitch = false;
+  bool playerCamPendingAutoSwitch = false;
+  // Camera-facing policy state (two modes: ball-tracking / ball-carrier).
+  // playerCamYaw is the RENDERED rig yaw; the target the modes produce is never
+  // applied directly -- the yaw eases toward it so the view never snaps.
+  blunted::CarrierFacingStabilizer playerCamCarrierFacing;  // ball-carrier countdown
+  blunted::CarrierLatch playerCamCarrierLatch;  // debounced "controlled player carries the ball"
+  bool playerCamHaveBallYaw = false;            // do we hold a valid ball-relative yaw yet?
+  radian playerCamBallYaw = 0.0f;  // last valid ball-relative target yaw (retained when degenerate)
+  // Temporary right-stick camera override (Player perspective only). Stores
+  // only its own offsets, layered on top of the LIVE baseline pose each frame,
+  // so the tracking/carrier/look-ahead baseline keeps moving underneath and
+  // releasing the stick decays back onto the current baseline, never a stale
+  // snapshot.
+  blunted::PlayerCamStickOverride playerCamStickOverride;
+  e_CameraPerspective playerCamPrevPerspective = e_CameraPerspective_Player;
+  unsigned long playerCamLastUpdate_ms = 0;  // last camera-update match-clock time
+  unsigned int cameraYawSerial = 0;          // bumped on switch / perspective change
 
   TemporalSmoother<Quaternion> buf_cameraOrientation;
   TemporalSmoother<Quaternion> buf_cameraNodeOrientation;

@@ -65,6 +65,11 @@ public:
   virtual bool GetPreviousButtonState(e_ButtonFunction buttonFunction) = 0;
   virtual Vector3 GetDirection() = 0;
 
+  // Secondary (right) analog stick as a device-space direction: x = right,
+  // y = up, already radial-deadzone filtered and magnitude-capped at 1.
+  // Devices without a right stick (keyboard) return the zero vector.
+  virtual Vector3 GetRightStick() { return Vector3(0); }
+
   virtual void SetRumble(float low_frequency, float high_frequency, unsigned int duration_ms) = 0;
 
   e_HIDeviceType GetDeviceType() const { return deviceType; }

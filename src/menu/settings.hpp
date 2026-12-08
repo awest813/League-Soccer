@@ -23,6 +23,7 @@ public:
   virtual void Process();
 
   void GoGameplay();
+  void GoCamera();
   void GoController();
   void GoGraphics();
   void GoAudio();

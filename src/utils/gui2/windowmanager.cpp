@@ -206,6 +206,13 @@ boost::intrusive_ptr<Image2D> Gui2WindowManager::CreateImage2D(const std::string
   return image;
 }
 
+void Gui2WindowManager::GetViewRect(const Gui2View* view, int& x, int& y, int& w, int& h) const {
+  float x_percent, y_percent, width_percent, height_percent;
+  view->GetDerivedPosition(x_percent, y_percent);
+  view->GetSize(width_percent, height_percent);
+  GetCoordinates(x_percent, y_percent, width_percent, height_percent, x, y, w, h);
+}
+
 void Gui2WindowManager::UpdateImagePosition(Gui2View* view) const {
   std::vector<boost::intrusive_ptr<Image2D>> images;
   view->GetImages(images);

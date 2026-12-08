@@ -3,6 +3,7 @@
 #include "../graphics_scene.hpp"
 #include "../graphics_system.hpp"
 #include "graphics_geometry.hpp"
+#include "main.hpp"
 #include "managers/resourcemanagerpool.hpp"
 #include "systems/graphics/rendering/r3d_messages.hpp"
 
@@ -251,8 +252,25 @@ void GraphicsLight_LightInterpreter::EnqueueShadowMap(
 
   // view matrix
   Quaternion ident(QUATERNION_IDENTITY);
+  // The shared shadow-frustum centre offset is calibrated for the Broadcast
+  // camera's Y~=-58 standoff. Vertical sits near Y~=0 behind a goal, so
+  // (0,70,0) pushes the camera-following +-75 shadow window off the pitch;
+  // (42,-12,0) re-centres it. Player follows the controlled player at ground
+  // level, so the window must stay centred on the camera (0,0,0), which gives
+  // full local coverage for every Player preset since only camera XY feeds the
+  // window. Broadcast and every other perspective keep (0,70,0). Only the
+  // constant offset changes -- the sun-direction term and the camera-derived XY
+  // below are untouched.
+  const e_CameraPerspective cameraPerspective =
+      (GetGameTask() && GetGameTask()->GetMatch())
+          ? GetGameTask()->GetMatch()->GetCameraPerspective()
+          : e_CameraPerspective_Broadcast;
+  const Vector3 shadowOffset =
+      (cameraPerspective == e_CameraPerspective_Vertical) ? Vector3(42, -12, 0)
+      : (cameraPerspective == e_CameraPerspective_Player) ? Vector3(0, 0, 0)
+                                                          : Vector3(0, 70, 0);
   Vector3 pos = (caller->GetPosition().GetNormalized(Vector3(0, 0, -1))) +
-                camera->GetDerivedPosition().Get2D() + Vector3(0, 70, 0);
+                camera->GetDerivedPosition().Get2D() + shadowOffset;
   // Vector3 pos = caller->GetPosition().GetNormalized();
   Quaternion rot;
   rot = caller->GetPosition().GetNormalized(Vector3(0, 0, -1));
