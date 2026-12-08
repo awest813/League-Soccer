@@ -61,16 +61,11 @@ TEST(HumanPlayerOpacity, InvalidValuesFallBackTo100) {
 // player under the Player camera.
 TEST(HumanPlayerOpacityAlpha, FiveValuesMapToCorrectAlpha) {
   const bool followed = true;
-  EXPECT_FLOAT_EQ(
-      ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 0), 0.0f);
-  EXPECT_FLOAT_EQ(
-      ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 25), 0.25f);
-  EXPECT_FLOAT_EQ(
-      ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 50), 0.5f);
-  EXPECT_FLOAT_EQ(
-      ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 75), 0.75f);
-  EXPECT_FLOAT_EQ(
-      ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 100), 1.0f);
+  EXPECT_FLOAT_EQ(ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 0), 0.0f);
+  EXPECT_FLOAT_EQ(ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 25), 0.25f);
+  EXPECT_FLOAT_EQ(ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 50), 0.5f);
+  EXPECT_FLOAT_EQ(ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 75), 0.75f);
+  EXPECT_FLOAT_EQ(ResolveHumanPlayerOpacityAlpha(e_CameraPerspective_Player, followed, 100), 1.0f);
 }
 
 // 100% (the default) yields exactly 1, which keeps the opaque deferred render

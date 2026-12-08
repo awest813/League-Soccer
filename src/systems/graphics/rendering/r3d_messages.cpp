@@ -276,8 +276,7 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
     renderer->SetUniformFloat("transparent", "contextWidth", (float)view.width);
     renderer->SetUniformFloat("transparent", "contextHeight", (float)view.height);
     renderer->SetUniformFloat("transparent", "contextX", (float)view.x);
-    renderer->SetUniformFloat("transparent", "contextY",
-                              (float)(height - (view.y + view.height)));
+    renderer->SetUniformFloat("transparent", "contextY", (float)(height - (view.y + view.height)));
     // The transparent set carries a single shared opacity (the followed player's
     // body and hair), so one uniform drives the whole pass.
     renderer->SetUniformFloat("transparent", "objectOpacity",
@@ -289,8 +288,7 @@ bool Renderer3DMessage_RenderView::Execute(void* caller) {
 
     renderer->SetCullingMode(e_CullingMode_Back);
     renderer->SetBlendingMode(e_BlendingMode_On);
-    renderer->SetBlendingFunction(e_BlendingFunction_SrcAlpha,
-                                  e_BlendingFunction_OneMinusSrcAlpha);
+    renderer->SetBlendingFunction(e_BlendingFunction_SrcAlpha, e_BlendingFunction_OneMinusSrcAlpha);
     renderer->SetDepthTesting(false);  // occlusion is resolved in the shader
     renderer->SetDepthMask(false);
 

@@ -1,13 +1,13 @@
 #ifndef _HPP_GUI2_VIEW_RADAR
 #define _HPP_GUI2_VIEW_RADAR
 
+#include <SDL2/SDL.h>
+#include <SDL2/SDL2_rotozoom.h>
+
 #include "menu/ingame/minimapsettings.hpp"
 #include "scene/objects/image2d.hpp"
 #include "utils/gui2/view.hpp"
 #include "utils/gui2/widgets/image.hpp"
-
-#include <SDL2/SDL.h>
-#include <SDL2/SDL2_rotozoom.h>
 
 class Match;
 
@@ -19,9 +19,8 @@ namespace blunted {
 // driven by the same orientation setting and stay aligned.
 class Gui2RadarBackground : public Gui2Image {
 public:
-  Gui2RadarBackground(Gui2WindowManager* windowManager, const std::string& name,
-                      float x_percent, float y_percent, float width_percent,
-                      float height_percent)
+  Gui2RadarBackground(Gui2WindowManager* windowManager, const std::string& name, float x_percent,
+                      float y_percent, float width_percent, float height_percent)
       : Gui2Image(windowManager, name, x_percent, y_percent, width_percent, height_percent),
         rotationDeg(0.0f) {}
 
@@ -45,10 +44,7 @@ public:
   // How the radar's on-screen rectangle is derived. Edge mode anchors it to a
   // screen edge (the HUD minimap); Rect mode fills an explicit pixel rectangle
   // handed in by the owning container (the pause-menu minimap).
-  enum class LayoutMode {
-    Edge = 0,
-    Rect
-  };
+  enum class LayoutMode { Edge = 0, Rect };
 
   Gui2Radar(Gui2WindowManager* windowManager, const std::string& name, float x_percent,
             float y_percent, float width_percent, float height_percent, Match* match,
@@ -62,8 +58,7 @@ public:
   // pitch background and marker sizes to match. Safe to call mid-match. Changing
   // the highlight mode drops the cached highlight state so Put() re-resolves every
   // avatar's sprite against the new mode on its next pass.
-  void ApplySettings(e_MinimapPosition position, int sizePercent,
-                     e_MinimapOrientation orientation,
+  void ApplySettings(e_MinimapPosition position, int sizePercent, e_MinimapOrientation orientation,
                      e_MinimapHighlightMode highlightMode);
   e_MinimapPosition GetMinimapPosition() const { return position; }
   int GetSizePercent() const { return sizePercent; }

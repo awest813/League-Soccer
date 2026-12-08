@@ -32,7 +32,7 @@ const int _default_CameraPerspective = e_CameraPerspective_Broadcast;
 // component of the rotated basis vectors is discarded, keeping movement in the
 // pitch plane.
 inline Vector3 CameraRelativeDirection(const Vector3& deviceDir,
-                                        const Quaternion& cameraNodeOrientation) {
+                                       const Quaternion& cameraNodeOrientation) {
   Vector3 forward = cameraNodeOrientation * Vector3(0, 1, 0);
   forward.coords[2] = 0;
   forward.Normalize();
@@ -89,8 +89,10 @@ inline int SanitizeHumanPlayerOpacity(int value) {
 // is used and rendering is identical to the pre-feature behaviour.
 inline float ResolveHumanPlayerOpacityAlpha(e_CameraPerspective perspective,
                                             bool isPlayerCameraTarget, int opacityPercent) {
-  if (perspective != e_CameraPerspective_Player) return 1.0f;
-  if (!isPlayerCameraTarget) return 1.0f;
+  if (perspective != e_CameraPerspective_Player)
+    return 1.0f;
+  if (!isPlayerCameraTarget)
+    return 1.0f;
   int percent = SanitizeHumanPlayerOpacity(opacityPercent);
   return static_cast<float>(percent) / 100.0f;
 }
@@ -151,8 +153,10 @@ inline float PlayerCameraLookAhead(float angleFactor) {
 // frame-rate independent and never overshoots. A larger `tau` turns more slowly
 // and deliberately; `tau <= 0` snaps immediately.
 inline radian ApproachYaw(radian current, radian target, float dtSec, float tauSec) {
-  if (tauSec <= 0.0f) return target;
-  if (dtSec <= 0.0f) return current;
+  if (tauSec <= 0.0f)
+    return target;
+  if (dtSec <= 0.0f)
+    return current;
   float blend = 1.0f - std::exp(-dtSec / tauSec);
   return current - ShortestArc(current, target) * blend;
 }
@@ -162,11 +166,11 @@ inline radian ApproachYaw(radian current, radian target, float dtSec, float tauS
 // Returns false for degenerate geometry (ball nearly coincident with the focus,
 // or a near-zero horizontal separation) so the caller can retain its last valid
 // yaw instead of producing an unstable orientation.
-inline bool PlayerCameraBallYaw(const Vector3& focusPos, const Vector3& ballPos,
-                                radian& outYaw) {
+inline bool PlayerCameraBallYaw(const Vector3& focusPos, const Vector3& ballPos, radian& outYaw) {
   Vector3 dir = ballPos - focusPos;
   dir.coords[2] = 0;
-  if (dir.GetLength() < 0.25f) return false;
+  if (dir.GetLength() < 0.25f)
+    return false;
   outYaw = PlayerCameraYaw(dir);
   return true;
 }
@@ -184,10 +188,8 @@ inline bool PlayerCameraBallYaw(const Vector3& focusPos, const Vector3& ballPos,
 //
 // Returns false when it fell back to body-facing (degenerate ball separation) so
 // callers can tell the two cases apart if needed.
-inline bool PlayerCameraLookAheadDirection(const Vector3& focusPos,
-                                           const Vector3& ballPos,
-                                           const Vector3& bodyFacing,
-                                           bool carryingBall,
+inline bool PlayerCameraLookAheadDirection(const Vector3& focusPos, const Vector3& ballPos,
+                                           const Vector3& bodyFacing, bool carryingBall,
                                            Vector3& outDir) {
   if (carryingBall) {
     outDir = bodyFacing;
@@ -227,10 +229,8 @@ struct PlayerCameraLook {
   Vector3 target;  // focus + dir * lookAheadDist (the camera-pitch aim point)
 };
 
-inline PlayerCameraLook PlayerCameraLookAheadTarget(const Vector3& focusPos,
-                                                    const Vector3& ballPos,
-                                                    const Vector3& bodyFacing,
-                                                    bool carryingBall,
+inline PlayerCameraLook PlayerCameraLookAheadTarget(const Vector3& focusPos, const Vector3& ballPos,
+                                                    const Vector3& bodyFacing, bool carryingBall,
                                                     radian carrierStabilizedYaw,
                                                     radian nonCarrierFacingYaw,
                                                     float lookAheadDist) {
@@ -303,7 +303,8 @@ inline int SanitizePlayerCamTurnDelay(int delay_ms) {
 // corrupt, or a stale non-binary value) falls back to Off so existing
 // configurations keep the historical sub-threshold behaviour.
 inline int SanitizePlayerCamShortTurnReaction(int value) {
-  if (value == 1) return 1;
+  if (value == 1)
+    return 1;
   return 0;
 }
 
@@ -351,8 +352,7 @@ struct CarrierFacingStabilizer {
   //
   // The defaults reproduce the historical behaviour (1-second large-turn delay,
   // sub-threshold turns ignored).
-  void Update(radian facing, unsigned long now_ms,
-              unsigned long delay_ms = kPlayerCamStability_ms,
+  void Update(radian facing, unsigned long now_ms, unsigned long delay_ms = kPlayerCamStability_ms,
               bool shortTurnImmediate = false) {
     if (!counting) {
       // Idle: classify the turn away from the committed direction.
@@ -383,7 +383,7 @@ struct CarrierFacingStabilizer {
     // else: a small adjustment — leave the timer running, do not restart.
   }
 
- private:
+private:
   // Commit to `facing` as the accepted heading and clear any pending countdown.
   // Both the camera target and the look-ahead read `acceptedYaw`, so a single
   // acceptance keeps the two coherent.
@@ -417,8 +417,8 @@ const unsigned long kPlayerCamCarrierGrace_ms = 300;
 // never interrupted, while a genuine loss (flag stays false past the grace)
 // reliably returns the camera to ball-tracking.
 struct CarrierLatch {
-  bool carrier = false;              // debounced "controlled player is the carrier"
-  bool rawPossession = false;        // most recent raw possession input
+  bool carrier = false;        // debounced "controlled player is the carrier"
+  bool rawPossession = false;  // most recent raw possession input
   unsigned long lastPossession_ms = 0;
 
   void Reset() {
@@ -481,8 +481,8 @@ inline float PlayerCamStickHeightOffset(float deviceY) {
 // baseline, down may never push the camera below kPlayerCamStickMinHeight (so
 // downward input is a no-op once the baseline itself sits at the floor).
 inline float PlayerCamStickHeight(float baselineHeight, float deviceY) {
-  return std::clamp(baselineHeight + PlayerCamStickHeightOffset(deviceY),
-                    kPlayerCamStickMinHeight, baselineHeight + kPlayerCamStickMaxRaise);
+  return std::clamp(baselineHeight + PlayerCamStickHeightOffset(deviceY), kPlayerCamStickMinHeight,
+                    baselineHeight + kPlayerCamStickMaxRaise);
 }
 
 // Smoothed temporary override state, layered on top of the LIVE baseline pose.
@@ -600,12 +600,13 @@ struct ModelCInputReference {
   //   newSerial   : camera yaw serial (bumped on switch / perspective change)
   //   perspective : active camera perspective (Model C is Player-only)
   //   yaw         : live camera yaw-only orientation
-  void Update(const Vector3& deviceDir, bool deviceActive, unsigned int newSerial,
-              int perspective, const Quaternion& yaw) {
+  void Update(const Vector3& deviceDir, bool deviceActive, unsigned int newSerial, int perspective,
+              const Quaternion& yaw) {
     // Model C is strictly Player-perspective. Other perspectives never touch
     // the reference; leaving Player mode discards it so re-entry recaptures.
     if (perspective != (int)e_CameraPerspective_Player) {
-      if (active) Invalidate();
+      if (active)
+        Invalidate();
       yawSerial = newSerial;
       return;
     }
@@ -627,20 +628,23 @@ struct ModelCInputReference {
     }
 
     // Released to neutral: clear so the next push recaptures.
-    if (active) Invalidate();
+    if (active)
+      Invalidate();
     yawSerial = newSerial;
   }
 
- private:
+private:
   // Has the held device direction rotated more than kModelCRebaseAngle from the
   // direction the current gesture started with? A substantial sweep is a new
   // gesture (re-anchor); a small wobble is noise (hold the reference).
   bool DeviceDirectionChanged(const Vector3& deviceDir) const {
     float len = deviceDir.GetLength();
     float refLen = referenceDeviceDir.GetLength();
-    if (len <= 0.0f || refLen <= 0.0f) return false;
+    if (len <= 0.0f || refLen <= 0.0f)
+      return false;
     float dot = (deviceDir.coords[0] * referenceDeviceDir.coords[0] +
-                 deviceDir.coords[1] * referenceDeviceDir.coords[1]) / (len * refLen);
+                 deviceDir.coords[1] * referenceDeviceDir.coords[1]) /
+                (len * refLen);
     return dot < std::cos(kModelCRebaseAngle);
   }
 };

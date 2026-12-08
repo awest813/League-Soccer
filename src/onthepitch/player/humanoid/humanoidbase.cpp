@@ -1207,7 +1207,8 @@ void HumanoidBase::SetBodyOpacity(float opacity) {
   // Only this player's own per-instance geometry is touched, so the value can
   // never leak to other players or to shared textures/materials.
   boost::static_pointer_cast<Geometry>(fullbodyNode->GetObject("fullbody"))->SetOpacity(opacity);
-  if (hairStyle) hairStyle->SetOpacity(opacity);
+  if (hairStyle)
+    hairStyle->SetOpacity(opacity);
 }
 
 void HumanoidBase::ResetSituation(const Vector3& focusPos) {

@@ -636,8 +636,8 @@ Vector3 HumanController::_StableCameraRelativeDirection() {
   // meaning and the player turns to follow it. Using the debounced carrier latch
   // the camera itself is driven by keeps the input basis in lockstep with the
   // camera's facing mode.
-  bool engageModelC = blunted::EngageModelC((int)e_CameraPerspective_Player,
-                                            match->IsPlayerCamCarrier());
+  bool engageModelC =
+      blunted::EngageModelC((int)e_CameraPerspective_Player, match->IsPlayerCamCarrier());
 
   // Device direction is "active" once it leaves the radial deadzone (keys
   // produce a normalized vector, so they are active whenever any key is down).
@@ -664,8 +664,7 @@ Vector3 HumanController::_StableCameraRelativeDirection() {
   // analog magnitude, diagonals and direction changes; only the rotation basis
   // is frozen between rebases.
   playerCamInputRef.Update(deviceDir, deviceActive, match->GetCameraYawSerial(),
-                           (int)e_CameraPerspective_Player,
-                           match->GetCameraNodeOrientation());
+                           (int)e_CameraPerspective_Player, match->GetCameraNodeOrientation());
   return playerCamInputRef.WorldDirection(deviceDir, match->GetCameraNodeOrientation(),
                                           engageModelC);
 }

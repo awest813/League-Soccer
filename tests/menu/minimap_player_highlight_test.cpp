@@ -25,10 +25,10 @@
 // The geometry tests decode the PNGs with SDL2_image (the same loader the game
 // uses) and are compiled only when SDL2 is available to this test target.
 
-#include <gtest/gtest.h>
-
 #include <string>
 #include <vector>
+
+#include <gtest/gtest.h>
 
 #include "menu/ingame/minimapsettings.hpp"
 
@@ -71,19 +71,24 @@ TEST(MinimapHighlightSelection, MultipleHighlightedPlayersOnSameTeam) {
   for (const PlayerState& p : homeTeam) {
     const char* sprite = MinimapAvatarSprite(p.team, p.indicator);
     EXPECT_EQ(p.indicator, sprite == kMinimapAvatarSpriteTeam0Highlight);
-    if (p.indicator) highlightedCount++;
+    if (p.indicator)
+      highlightedCount++;
   }
   EXPECT_EQ(highlightedCount, 2);
 
   // Same independence on the away team.
   const std::vector<PlayerState> awayTeam = {
-      {1, false}, {1, true}, {1, false}, {1, true},
+      {1, false},
+      {1, true},
+      {1, false},
+      {1, true},
   };
   highlightedCount = 0;
   for (const PlayerState& p : awayTeam) {
     const char* sprite = MinimapAvatarSprite(p.team, p.indicator);
     EXPECT_EQ(p.indicator, sprite == kMinimapAvatarSpriteTeam1Highlight);
-    if (p.indicator) highlightedCount++;
+    if (p.indicator)
+      highlightedCount++;
   }
   EXPECT_EQ(highlightedCount, 2);
 }
@@ -137,8 +142,8 @@ TEST(MinimapHighlightMode, OffDisablesEveryHighlight) {
   for (bool indicatorShown : {false, true}) {
     for (bool cpuActive : {false, true}) {
       EXPECT_FALSE(MinimapHighlightActive(e_MinimapHighlightMode::Off, indicatorShown, cpuActive))
-          << "Off must never highlight (indicator=" << indicatorShown
-          << ", cpuActive=" << cpuActive << ")";
+          << "Off must never highlight (indicator=" << indicatorShown << ", cpuActive=" << cpuActive
+          << ")";
     }
   }
 }
@@ -191,8 +196,7 @@ TEST(MinimapHighlightMode, OnExceptCpuHighlightsAllHumanControlledPlayers) {
   };
   int highlighted = 0;
   for (const PlayerState& p : players) {
-    if (MinimapHighlightActive(e_MinimapHighlightMode::OnExceptCpu, p.indicatorShown,
-                               p.cpuActive))
+    if (MinimapHighlightActive(e_MinimapHighlightMode::OnExceptCpu, p.indicatorShown, p.cpuActive))
       highlighted++;
   }
   EXPECT_EQ(highlighted, 2);
@@ -207,12 +211,10 @@ TEST(MinimapHighlightMode, ChangingModeUpdatesSelectedSprite) {
   const bool indicatorShown = true;
   const bool cpuActive = true;
 
-  const char* onSprite =
-      MinimapAvatarSprite(team, MinimapHighlightActive(e_MinimapHighlightMode::On,
-                                                       indicatorShown, cpuActive));
-  const char* exceptCpuSprite =
-      MinimapAvatarSprite(team, MinimapHighlightActive(e_MinimapHighlightMode::OnExceptCpu,
-                                                       indicatorShown, cpuActive));
+  const char* onSprite = MinimapAvatarSprite(
+      team, MinimapHighlightActive(e_MinimapHighlightMode::On, indicatorShown, cpuActive));
+  const char* exceptCpuSprite = MinimapAvatarSprite(
+      team, MinimapHighlightActive(e_MinimapHighlightMode::OnExceptCpu, indicatorShown, cpuActive));
   const char* offSprite = MinimapAvatarSprite(
       team, MinimapHighlightActive(e_MinimapHighlightMode::Off, indicatorShown, cpuActive));
 
@@ -237,7 +239,8 @@ TEST(MinimapHighlightMode, SerializedNamesRoundTrip) {
 TEST(MinimapHighlightMode, InvalidValuesFallBackToOn) {
   EXPECT_EQ(SanitizeMinimapHighlightMode(""), e_MinimapHighlightMode::On);
   EXPECT_EQ(SanitizeMinimapHighlightMode("sometimes"), e_MinimapHighlightMode::On);
-  EXPECT_EQ(SanitizeMinimapHighlightMode("OFF"), e_MinimapHighlightMode::On);  // case-sensitive keys
+  EXPECT_EQ(SanitizeMinimapHighlightMode("OFF"),
+            e_MinimapHighlightMode::On);  // case-sensitive keys
   EXPECT_EQ(MinimapHighlightModeFromValue(-1), e_MinimapHighlightMode::On);
   EXPECT_EQ(MinimapHighlightModeFromValue(3), e_MinimapHighlightMode::On);
   EXPECT_EQ(MinimapHighlightModeFromValue(99), e_MinimapHighlightMode::On);
@@ -266,7 +269,8 @@ struct RgbaImage {
 
   bool Load(const std::string& path) {
     SDL_Surface* surface = IMG_Load(path.c_str());
-    if (!surface) return false;
+    if (!surface)
+      return false;
     w = surface->w;
     h = surface->h;
     pixels.resize(static_cast<size_t>(w) * h * 4);
@@ -313,16 +317,19 @@ bool RadialAverage(const RgbaImage& img, int radius, int& r, int& g, int& b) {
     const float ang = 2.0f * 3.14159265f * k / samples;
     const int x = static_cast<int>(cx + radius * std::cos(ang) + 0.5f);
     const int y = static_cast<int>(cy + radius * std::sin(ang) + 0.5f);
-    if (x < 0 || y < 0 || x >= img.w || y >= img.h) continue;
+    if (x < 0 || y < 0 || x >= img.w || y >= img.h)
+      continue;
     unsigned char pr, pg, pb, pa;
     img.At(x, y, pr, pg, pb, pa);
-    if (pa <= 40) continue;
+    if (pa <= 40)
+      continue;
     sr += pr;
     sg += pg;
     sb += pb;
     n++;
   }
-  if (n == 0) return false;
+  if (n == 0)
+    return false;
   r = static_cast<int>(sr / n);
   g = static_cast<int>(sg / n);
   b = static_cast<int>(sb / n);
@@ -341,8 +348,10 @@ int RingThickness(const RgbaImage& img, bool yellow) {
   const int maxRadius = (img.w < img.h ? img.w : img.h) / 2 + 1;
   for (int radius = 0; radius <= maxRadius; radius++) {
     int r, g, b;
-    if (!RadialAverage(img, radius, r, g, b)) continue;
-    if (isRing(r, g, b)) count++;
+    if (!RadialAverage(img, radius, r, g, b))
+      continue;
+    if (isRing(r, g, b))
+      count++;
   }
   return count;
 }
@@ -352,7 +361,9 @@ void CentreColour(const RgbaImage& img, int& r, int& g, int& b) {
   RadialAverage(img, 0, r, g, b);
 }
 
-bool IsYellow(int r, int g, int b) { return r > 200 && g > 170 && b < 90; }
+bool IsYellow(int r, int g, int b) {
+  return r > 200 && g > 170 && b < 90;
+}
 
 // The sprite tests run with WORKING_DIRECTORY = the repository root, where the
 // shipped assets live under data/. MinimapAvatarSprite returns the game's logical

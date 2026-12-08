@@ -77,7 +77,7 @@ const char* AngleFactorLocaleKey(e_CameraPerspective perspective) {
 // (sliders consume LEFT/RIGHT before the grid ever sees it) and UP/DOWN within
 // the column -- is left to the base implementation.
 class CameraMenuGrid : public Gui2Grid {
- public:
+public:
   CameraMenuGrid(Gui2WindowManager* windowManager, const std::string& name, float x_percent,
                  float y_percent, float width_percent, float height_percent)
       : Gui2Grid(windowManager, name, x_percent, y_percent, width_percent, height_percent) {}
@@ -136,7 +136,7 @@ class CameraMenuGrid : public Gui2Grid {
     Gui2Grid::ProcessWindowingEvent(event);
   }
 
- protected:
+protected:
   // The highest row that holds a control in this (single-column) grid.
   int LastContentRow() const {
     int last = -1;
@@ -221,8 +221,8 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   }
   minimapSizeSelector->sig_OnChange.connect([this](...) { OnMinimapSizeChange(); });
 
-  minimapOrientationSelector = new Gui2Pulldown(
-      windowManager, "cam_minimaporientationselector", 0, 0, kCameraColumnWidth, 3);
+  minimapOrientationSelector = new Gui2Pulldown(windowManager, "cam_minimaporientationselector", 0,
+                                                0, kCameraColumnWidth, 3);
   minimapOrientationSelector->AddEntry(TR("minimap_orientation_horizontal"),
                                        "minimap_orientation_horizontal");
   minimapOrientationSelector->AddEntry(TR("minimap_orientation_vertical"),
@@ -231,8 +231,8 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
 
   // Whether active players get the yellow minimap ring: never, always (the
   // historical behaviour), or always except the CPU-controlled active player.
-  minimapHighlightSelector = new Gui2Pulldown(
-      windowManager, "cam_minimaphighlightselector", 0, 0, kCameraColumnWidth, 3);
+  minimapHighlightSelector =
+      new Gui2Pulldown(windowManager, "cam_minimaphighlightselector", 0, 0, kCameraColumnWidth, 3);
   minimapHighlightSelector->AddEntry(TR("minimap_highlight_off"), "minimap_highlight_off");
   minimapHighlightSelector->AddEntry(TR("minimap_highlight_on"), "minimap_highlight_on");
   minimapHighlightSelector->AddEntry(TR("minimap_highlight_on_except_cpu"),
@@ -243,8 +243,8 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // reproduces the current behaviour; Off leaves the pause menu's minimap area empty.
   // Independent of the four HUD minimap settings above: it governs only whether the
   // pause menu builds its preview, never the on-pitch radar's presentation.
-  minimapPauseSelector = new Gui2Pulldown(
-      windowManager, "cam_minimappauseselector", 0, 0, kCameraColumnWidth, 3);
+  minimapPauseSelector =
+      new Gui2Pulldown(windowManager, "cam_minimappauseselector", 0, 0, kCameraColumnWidth, 3);
   minimapPauseSelector->AddEntry(TR("minimap_pause_menu_on"), "minimap_pause_menu_on");
   minimapPauseSelector->AddEntry(TR("minimap_pause_menu_off"), "minimap_pause_menu_off");
   minimapPauseSelector->sig_OnChange.connect([this](...) { OnMinimapPauseMenuChange(); });
@@ -254,8 +254,8 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // a close third-person / first-person-like view. Five discrete steps; 100%
   // (the default) reproduces the normal fully-opaque appearance. Independent of
   // the camera preset/perspective and of the minimap settings.
-  humanPlayerOpacitySelector = new Gui2Pulldown(
-      windowManager, "cam_humanplayeropacityselector", 0, 0, kCameraColumnWidth, 3);
+  humanPlayerOpacitySelector = new Gui2Pulldown(windowManager, "cam_humanplayeropacityselector", 0,
+                                                0, kCameraColumnWidth, 3);
   humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_100"), "100");
   humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_75"), "75");
   humanPlayerOpacitySelector->AddEntry(TR("human_player_opacity_50"), "50");
@@ -269,13 +269,12 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // turns are accepted immediately. Both are independent of the camera preset /
   // perspective and of each other; defaults reproduce the historical behaviour
   // (1-second delay, short turns ignored).
-  playerCamTurnDelaySelector = new Gui2Pulldown(
-      windowManager, "cam_playercamturndelayselector", 0, 0, kCameraColumnWidth, 3);
+  playerCamTurnDelaySelector = new Gui2Pulldown(windowManager, "cam_playercamturndelayselector", 0,
+                                                0, kCameraColumnWidth, 3);
   playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_off"), "0");
   playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_500"), "500");
   playerCamTurnDelaySelector->AddEntry(TR("player_camera_turn_delay_1000"), "1000");
-  playerCamTurnDelaySelector->sig_OnChange.connect(
-      [this](...) { OnPlayerCamTurnDelayChange(); });
+  playerCamTurnDelaySelector->sig_OnChange.connect([this](...) { OnPlayerCamTurnDelayChange(); });
 
   playerCamShortTurnReactionSelector = new Gui2Pulldown(
       windowManager, "cam_playercamshortturnreactionselector", 0, 0, kCameraColumnWidth, 3);
@@ -308,11 +307,11 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // the intended hierarchy.
   constexpr float kCameraHeadingHeight = 2.0f;
   constexpr float kColumnHeadingHeight = 3.0f;
-  Gui2Caption* cameraHeading = new Gui2Caption(
-      windowManager, "caption_camera", 0, 0, kCameraColumnWidth, kColumnHeadingHeight,
-      TR("camera_title"));
-  Gui2Caption* hudHeading = new Gui2Caption(windowManager, "caption_hud", 0, 0,
-                                            kCameraColumnWidth, kColumnHeadingHeight, TR("hud_title"));
+  Gui2Caption* cameraHeading =
+      new Gui2Caption(windowManager, "caption_camera", 0, 0, kCameraColumnWidth,
+                      kColumnHeadingHeight, TR("camera_title"));
+  Gui2Caption* hudHeading = new Gui2Caption(windowManager, "caption_hud", 0, 0, kCameraColumnWidth,
+                                            kColumnHeadingHeight, TR("hud_title"));
   Gui2Caption* presetLabel =
       new Gui2Caption(windowManager, "caption_camera_preset", 0, 0, kCameraColumnWidth,
                       kCameraHeadingHeight, uppercaseLabel("camera_preset"));
@@ -334,12 +333,12 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   Gui2Caption* minimapPauseLabel =
       new Gui2Caption(windowManager, "caption_minimap_pause", 0, 0, kCameraColumnWidth,
                       kCameraHeadingHeight, uppercaseLabel("minimap_pause_menu"));
-  Gui2Caption* humanPlayerOpacityLabel = new Gui2Caption(
-      windowManager, "caption_human_player_opacity", 0, 0, kCameraColumnWidth,
-      kCameraHeadingHeight, uppercaseLabel("human_player_opacity"));
-  Gui2Caption* playerCamTurnDelayLabel = new Gui2Caption(
-      windowManager, "caption_player_camera_turn_delay", 0, 0, kCameraColumnWidth,
-      kCameraHeadingHeight, uppercaseLabel("player_camera_turn_delay"));
+  Gui2Caption* humanPlayerOpacityLabel =
+      new Gui2Caption(windowManager, "caption_human_player_opacity", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("human_player_opacity"));
+  Gui2Caption* playerCamTurnDelayLabel =
+      new Gui2Caption(windowManager, "caption_player_camera_turn_delay", 0, 0, kCameraColumnWidth,
+                      kCameraHeadingHeight, uppercaseLabel("player_camera_turn_delay"));
   Gui2Caption* playerCamShortTurnReactionLabel = new Gui2Caption(
       windowManager, "caption_player_camera_short_turn_reaction", 0, 0, kCameraColumnWidth,
       kCameraHeadingHeight, uppercaseLabel("player_camera_short_turn_reaction"));
@@ -349,9 +348,9 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   Gui2Caption* playerIndicatorLabel =
       new Gui2Caption(windowManager, "caption_player_indicator", 0, 0, kCameraColumnWidth,
                       kCameraHeadingHeight, uppercaseLabel("camera_player_indicator_font_size"));
-  Gui2Caption* hudIndicatorLabel =
-      new Gui2Caption(windowManager, "caption_hud_indicator", 0, 0, kCameraColumnWidth,
-                      kCameraHeadingHeight, uppercaseLabel("camera_hud_player_indicator_font_size"));
+  Gui2Caption* hudIndicatorLabel = new Gui2Caption(
+      windowManager, "caption_hud_indicator", 0, 0, kCameraColumnWidth, kCameraHeadingHeight,
+      uppercaseLabel("camera_hud_player_indicator_font_size"));
 
   // Two SEPARATE single-column grids (one per column) rather than one two-column
   // grid, so each column's row heights are computed independently. A shared grid
@@ -365,10 +364,8 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // the on-screen column positions match the previous shared grid exactly (CAMERA
   // content at frame x=2.5, HUD content at frame x=30.5).
   constexpr float kGridWidth = kCameraColumnWidth + 1.0f;  // column + one margin
-  CameraMenuGrid* cameraGrid =
-      new CameraMenuGrid(windowManager, "camgrid", 2, 2, kGridWidth, 50);
-  CameraMenuGrid* hudGrid =
-      new CameraMenuGrid(windowManager, "hudgrid", 30, 2, kGridWidth, 66);
+  CameraMenuGrid* cameraGrid = new CameraMenuGrid(windowManager, "camgrid", 2, 2, kGridWidth, 50);
+  CameraMenuGrid* hudGrid = new CameraMenuGrid(windowManager, "hudgrid", 30, 2, kGridWidth, 66);
 
   // Left column -- CAMERA (existing controls, original order, minus the two
   // indicator-font sliders which live in the HUD column).
@@ -417,9 +414,9 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // bottom of either column moves focus to it (CameraMenuGrid::SetBackButton); from
   // Back, LEFT/RIGHT/UP bubble up to the page's spatial navigation, which moves focus
   // back into the nearest column control, so Back is never a dead end.
-  Gui2Button* backButton = new Gui2Button(windowManager, "cam_button_back",
-                                          kBackButtonX, kBackButtonY, 20, 3,
-                                          Localization::GetInstance().Translate("action_back"));
+  Gui2Button* backButton =
+      new Gui2Button(windowManager, "cam_button_back", kBackButtonX, kBackButtonY, 20, 3,
+                     Localization::GetInstance().Translate("action_back"));
   backButton->sig_OnClick.connect([this](...) { GoBack(); });
   frame->AddView(backButton);
   backButton->Show();
@@ -476,26 +473,26 @@ CameraPage::CameraPage(Gui2WindowManager* windowManager, const Gui2PageData& pag
   // historical minimap, with highlighting On). Independent of the camera
   // preset/perspective below.
   {
-    minimapPositionSelector->SetSelectedByName(std::string("minimap_position_") +
-                                               MinimapPositionName(SanitizeMinimapPosition(
-                                                   GetConfiguration()->Get(kMinimapPositionKey, ""))));
-    const int storedSize = SanitizeMinimapSize(
-        GetConfiguration()->GetInt(kMinimapSizeKey, _default_MinimapSize));
+    minimapPositionSelector->SetSelectedByName(
+        std::string("minimap_position_") + MinimapPositionName(SanitizeMinimapPosition(
+                                               GetConfiguration()->Get(kMinimapPositionKey, ""))));
+    const int storedSize =
+        SanitizeMinimapSize(GetConfiguration()->GetInt(kMinimapSizeKey, _default_MinimapSize));
     minimapSizeSelector->SetSelectedByName(int_to_str(storedSize));
     minimapOrientationSelector->SetSelectedByName(
         std::string("minimap_orientation_") +
-        MinimapOrientationName(SanitizeMinimapOrientation(
-            GetConfiguration()->Get(kMinimapOrientationKey, ""))));
+        MinimapOrientationName(
+            SanitizeMinimapOrientation(GetConfiguration()->Get(kMinimapOrientationKey, ""))));
     minimapHighlightSelector->SetSelectedByName(
         std::string("minimap_highlight_") +
-        MinimapHighlightModeName(SanitizeMinimapHighlightMode(
-            GetConfiguration()->Get(kMinimapHighlightActiveKey, ""))));
+        MinimapHighlightModeName(
+            SanitizeMinimapHighlightMode(GetConfiguration()->Get(kMinimapHighlightActiveKey, ""))));
 
     // Pause-menu minimap toggle (default On = current behaviour). Independent of
     // the four HUD presentation settings above.
-    minimapPauseSelector->SetSelectedByName(
-        ResolveMinimapPauseMenu(GetConfiguration()) ? "minimap_pause_menu_on"
-                                                    : "minimap_pause_menu_off");
+    minimapPauseSelector->SetSelectedByName(ResolveMinimapPauseMenu(GetConfiguration())
+                                                ? "minimap_pause_menu_on"
+                                                : "minimap_pause_menu_off");
 
     // Human Player Opacity (default 100% = fully opaque, the historical look).
     const int storedOpacity = SanitizeHumanPlayerOpacity(
@@ -746,8 +743,7 @@ void CameraPage::OnMinimapSizeChange() {
 
 void CameraPage::OnMinimapOrientationChange() {
   const std::string& selected = minimapOrientationSelector->GetSelected();
-  GetConfiguration()->Set(kMinimapOrientationKey,
-                          selected.substr(strlen("minimap_orientation_")));
+  GetConfiguration()->Set(kMinimapOrientationKey, selected.substr(strlen("minimap_orientation_")));
   if (Match* match = GetGameTask()->GetMatch())
     match->RefreshMinimapSettings();
 }
@@ -795,9 +791,8 @@ void CameraPage::OnPlayerCamTurnDelayChange() {
 void CameraPage::OnPlayerCamShortTurnReactionChange() {
   // Entries are named "0" (Off) / "1" (On).
   const std::string& selected = playerCamShortTurnReactionSelector->GetSelected();
-  GetConfiguration()->SetInt(
-      kPlayerCamShortTurnReactionKey,
-      SanitizePlayerCamShortTurnReaction(std::atoi(selected.c_str())));
+  GetConfiguration()->SetInt(kPlayerCamShortTurnReactionKey,
+                             SanitizePlayerCamShortTurnReaction(std::atoi(selected.c_str())));
   if (Match* match = GetGameTask()->GetMatch())
     match->RefreshPlayerCameraTurnSettings();
 }

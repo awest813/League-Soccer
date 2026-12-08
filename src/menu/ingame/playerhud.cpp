@@ -133,8 +133,7 @@ void Gui2PlayerHUD::ReloadIndicatorScale() {
 
     const float newHeight = kBaseHeight * scale;
     const float newWidth = kBaseWidth * scale;
-    const float newTop =
-        baseY + CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight);
+    const float newTop = baseY + CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight);
     playerNameCaption[t]->SetPosition(baseX, newTop);
     playerNameCaption[t]->SetSize(newWidth, newHeight);
     playerNameCaption[t]->Redraw();

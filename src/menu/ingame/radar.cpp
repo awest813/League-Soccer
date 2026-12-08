@@ -168,11 +168,10 @@ void Gui2Radar::ApplyLayout() {
   // Each mode recomputes the shared geometry from the CURRENT settings, so a
   // later ApplySettings (e.g. the pause menu overriding the size) re-lays out.
   if (layoutMode == LayoutMode::Rect) {
-    screenGeom = ComputeMinimapRectGeometry(rectW, rectH, screenHeightPx, orientation,
-                                            sizePercent);
+    screenGeom = ComputeMinimapRectGeometry(rectW, rectH, screenHeightPx, orientation, sizePercent);
   } else {
-    screenGeom = ComputeMinimapScreenGeometry(screenWidthPx, screenHeightPx, position,
-                                              orientation, sizePercent);
+    screenGeom = ComputeMinimapScreenGeometry(screenWidthPx, screenHeightPx, position, orientation,
+                                              sizePercent);
   }
 
   const float bgWPercent = PercentWidth(screenGeom.BackgroundW);
@@ -205,9 +204,8 @@ void Gui2Radar::ApplyLayout() {
     bg->SetPosition(0.0f, 0.0f);
     bg->SetSize(bgWPercent, bgHPercent);
   }
-  bg->SetRotationDeg(orientation == e_MinimapOrientation::Vertical
-                          ? kMinimapVerticalRotationDeg
-                          : 0.0f);
+  bg->SetRotationDeg(orientation == e_MinimapOrientation::Vertical ? kMinimapVerticalRotationDeg
+                                                                   : 0.0f);
 }
 
 // Switches the radar to fill an explicit canvas-pixel rectangle owned by the

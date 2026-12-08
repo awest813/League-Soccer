@@ -16,10 +16,10 @@
 // into this shared config and then SaveFile() the whole thing on exit, an in-flight
 // edit can never be silently dropped by the save itself.
 
-#include <gtest/gtest.h>
-
 #include <cstdio>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "base/properties.hpp"
 
@@ -31,13 +31,13 @@ namespace {
 // matching gtest_discover_tests). Removed after each test so nothing is left
 // behind and no tracked/untracked repo file is touched.
 class TempConfigFile {
- public:
+public:
   TempConfigFile() : path("tmp_settings_persistence_roundtrip.config") {}
   ~TempConfigFile() { std::remove(path.c_str()); }
 
   const std::string& Path() const { return path; }
 
- private:
+private:
   std::string path;
 };
 

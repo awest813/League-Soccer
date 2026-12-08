@@ -222,8 +222,10 @@ TEST(CameraHudIndicatorConfig, VerticalAdjustmentIndependentPerCaption) {
   const float kBaseHeight = 2.8f;
   const float newHeight = kBaseHeight * 2.0f;  // 200%
   const float growth = newHeight - kBaseHeight;
-  const float homeVisible = CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
-  const float awayVisible = CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
+  const float homeVisible =
+      CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
+  const float awayVisible =
+      CameraHudIndicatorVerticalAdjustment(kBaseHeight, newHeight) + 0.5f * growth;
   // Same visible-glyph displacement for both slots, computed from height alone.
   EXPECT_FLOAT_EQ(homeVisible, awayVisible);
   EXPECT_FLOAT_EQ(homeVisible, 0.20f * growth);
@@ -405,8 +407,7 @@ TEST(CameraTurnBehaviourConfig, MissingKeysDefaultToHistoricalBehaviour) {
   EXPECT_EQ(SanitizePlayerCamTurnDelay(
                 config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay)),
             1000);
-  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey,
-                          _default_PlayerCameraShortTurnReaction),
+  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction),
             _default_PlayerCameraShortTurnReaction);
   EXPECT_EQ(SanitizePlayerCamShortTurnReaction(config.GetInt(
                 kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)),
@@ -435,8 +436,8 @@ TEST(CameraTurnBehaviourConfig, TurnSettingsRoundTrip) {
 // Unsupported stored values fall back to the historical defaults so a corrupt
 // configuration can never produce an undefined delay or reaction.
 TEST(CameraTurnBehaviourConfig, MalformedTurnValuesFallBackSafely) {
-  EXPECT_EQ(SanitizePlayerCamTurnDelay(42), 0);      // nearest supported (0)
-  EXPECT_EQ(SanitizePlayerCamTurnDelay(700), 500);   // nearest supported (500)
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(42), 0);     // nearest supported (0)
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(700), 500);  // nearest supported (500)
   EXPECT_EQ(SanitizePlayerCamTurnDelay(20000), 1000);
   EXPECT_EQ(SanitizePlayerCamShortTurnReaction(9), 0);
 }
@@ -454,8 +455,7 @@ TEST(CameraTurnBehaviourConfig, TurnSettingsIndependentOfEachOtherAndPreset) {
   config.Set("camera_preset", std::string("Broadcast Standard"));
 
   EXPECT_EQ(config.GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay), 500);
-  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey,
-                          _default_PlayerCameraShortTurnReaction),
+  EXPECT_EQ(config.GetInt(kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction),
             1);
 }
 

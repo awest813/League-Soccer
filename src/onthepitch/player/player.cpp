@@ -16,11 +16,11 @@
 
 #include "../../main.hpp"
 #include "../../utils.hpp"
+#include "../camerapresets.hpp"
 #include "../gameplaytuning.hpp"
 #include "../match.hpp"
 #include "../team.hpp"
 #include "base/geometry/triangle.hpp"
-#include "../camerapresets.hpp"
 #include "controller/elizacontroller.hpp"
 #include "controller/strategies/strategy.hpp"
 #include "utils/localization.hpp"
@@ -474,7 +474,8 @@ float Player::IndicatorFontTargetScale() const {
 }
 
 bool Player::IsNameIndicatorActive() const {
-  if (GetDebugMode() != e_DebugMode_Off) return true;
+  if (GetDebugMode() != e_DebugMode_Off)
+    return true;
   if (team->GetHumanGamerCount() == 0)
     return team->GetDesignatedTeamPossessionPlayer() == this;
   return team->IsHumanControlled(id);
@@ -486,7 +487,8 @@ bool Player::IsHumanControlledActive() const {
   // possession fallback in IsNameIndicatorActive turns on). On a team with human
   // gamers every active player is human-controlled, so this is false -- the CPU
   // exception must never suppress a human-controlled player.
-  if (team->GetHumanGamerCount() != 0) return false;
+  if (team->GetHumanGamerCount() != 0)
+    return false;
   return team->GetDesignatedTeamPossessionPlayer() == this;
 }
 

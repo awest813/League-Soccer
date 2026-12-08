@@ -52,7 +52,7 @@ e_MinimapHighlightMode ResolveMinimapHighlightMode() {
 }  // namespace
 
 const unsigned int replaySize_ms = 10000;
-const unsigned int camPosSize = 150;           // 180; //130
+const unsigned int camPosSize = 150;  // 180; //130
 // Player camera tuning (initial experimental defaults).
 //   Turn delay: how long a body-facing direction must stay stable before the
 //   camera commits to turning toward it. Every meaningful new direction
@@ -244,8 +244,9 @@ Match::Match(MatchData* matchData, const std::vector<IHIDevice*>& controllers)
       GetConfiguration()->GetInt(kHumanPlayerOpacityKey, _default_HumanPlayerOpacity));
   playerCamTurnDelay_ms = SanitizePlayerCamTurnDelay(
       GetConfiguration()->GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay));
-  playerCamShortTurnImmediate = SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
-      kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
+  playerCamShortTurnImmediate =
+      SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
+          kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
 
   autoUpdateIngameCamera = true;
 
@@ -1024,16 +1025,17 @@ void Match::RefreshHumanPlayerOpacity() {
 void Match::RefreshPlayerCameraTurnSettings() {
   playerCamTurnDelay_ms = SanitizePlayerCamTurnDelay(
       GetConfiguration()->GetInt(kPlayerCamTurnDelayKey, _default_PlayerCameraTurnDelay));
-  playerCamShortTurnImmediate = SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
-      kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
+  playerCamShortTurnImmediate =
+      SanitizePlayerCamShortTurnReaction(GetConfiguration()->GetInt(
+          kPlayerCamShortTurnReactionKey, _default_PlayerCameraShortTurnReaction)) != 0;
 }
 
 void Match::UpdateHumanPlayerOpacity() {
   // Resolve the followed player fresh every frame (never cache the pointer).
   Player* target =
       (cameraPerspective == e_CameraPerspective_Player) ? GetPlayerCameraTarget() : nullptr;
-  float targetAlpha =
-      ResolveHumanPlayerOpacityAlpha(cameraPerspective, target != nullptr, humanPlayerOpacityPercent);
+  float targetAlpha = ResolveHumanPlayerOpacityAlpha(cameraPerspective, target != nullptr,
+                                                     humanPlayerOpacityPercent);
 
   // Apply the fade to the followed player and explicitly restore everyone else to
   // full opacity. Iterating (rather than only touching the followed player) is
@@ -1042,11 +1044,14 @@ void Match::UpdateHumanPlayerOpacity() {
   // cost is one float write per player per frame.
   for (int t = 0; t < 2; t++) {
     Team* team = GetTeam(t);
-    if (!team) continue;
+    if (!team)
+      continue;
     for (const std::unique_ptr<Player>& player : team->GetAllPlayers()) {
-      if (!player) continue;
+      if (!player)
+        continue;
       Humanoid* humanoid = player->CastHumanoid();
-      if (!humanoid) continue;
+      if (!humanoid)
+        continue;
       humanoid->SetBodyOpacity(player.get() == target ? targetAlpha : 1.0f);
     }
   }
@@ -1249,14 +1254,14 @@ void Match::UpdateIngameCamera() {
       // slider towards "close" (high) -> smaller `verticalBack` -> camera nearer
       // the goal line; slider towards "far" (low) -> larger `verticalBack` ->
       // more of the pitch. The broadcast zoom semantics are untouched.
-      float verticalBack = 34.0f - cameraUserZoom * 22.0f;      // distance behind the goal line
+      float verticalBack = 34.0f - cameraUserZoom * 22.0f;  // distance behind the goal line
       // Camera elevation. The minimum is set just above grass level (z ~ 1) so the
       // user can experiment with very low, near-surface camera positions; the
       // maximum (80) is unchanged from the previous range (30..80). The mapping is
       // linear, continuous and monotonic in the Height slider, and Height still
       // controls ONLY elevation — camera distance (Zoom/Aim), FOV, and the aim
       // target are all independent of it.
-      float verticalHeight = 1.0f + cameraUserHeight * 79.0f;   // camera elevation (1..80)
+      float verticalHeight = 1.0f + cameraUserHeight * 79.0f;  // camera elevation (1..80)
 
       cameraNodeOrientation.SetAngleAxis(-0.5f * pi, Vector3(0, 0, 1));
 
@@ -1319,11 +1324,10 @@ void Match::UpdateIngameCamera() {
       float topPenaltyT = std::clamp((longitude - 0.80f) / (0.92f - 0.80f), 0.0f, 1.0f);
       float topPenalty = topPenaltyT * topPenaltyT * (3.0f - 2.0f * topPenaltyT);
       closeTrail *= 1.0f - cameraUserAngleFactor * 0.15f * topPenalty;
-      float maxCameraX = pitchHalfW * 0.45f +
-                         cameraUserAngleFactor * 0.05f * pitchHalfW * topPenalty;
+      float maxCameraX =
+          pitchHalfW * 0.45f + cameraUserAngleFactor * 0.05f * pitchHalfW * topPenalty;
       float trailX = average.coords[0] - closeTrail;
-      float cameraX = cameraBackX * (1.0f - cameraUserAngleFactor) +
-                      trailX * cameraUserAngleFactor;
+      float cameraX = cameraBackX * (1.0f - cameraUserAngleFactor) + trailX * cameraUserAngleFactor;
       cameraX = std::clamp(cameraX, cameraBackX, maxCameraX);
 
       // Sit behind the -X goal (advancing with tracking) and pan gently along the
@@ -1354,8 +1358,8 @@ void Match::UpdateIngameCamera() {
       // inherits the existing camera smoothing.
       Vector3 aimTarget;
       aimTarget.coords[0] = std::clamp(average.coords[0], -pitchHalfW * 0.95f, pitchHalfW * 0.95f);
-      aimTarget.coords[1] = cameraPanY + cameraUserAngleFactor *
-                                          (average.coords[1] * 0.9f - cameraPanY);
+      aimTarget.coords[1] =
+          cameraPanY + cameraUserAngleFactor * (average.coords[1] * 0.9f - cameraPanY);
       aimTarget.coords[2] = average.coords[2];
 
       // Decompose the camera->target direction into the rig's two LOCAL axes.
@@ -1383,8 +1387,8 @@ void Match::UpdateIngameCamera() {
         verticalDrop = 1.0f;
       float elevation = atan2(groundDist, verticalDrop);
       float lateralAim = atan2(dy, dx);
-      lateralAim = std::clamp(lateralAim, -(radian)(60.0f * pi / 180.0f),
-                              (radian)(60.0f * pi / 180.0f));
+      lateralAim =
+          std::clamp(lateralAim, -(radian)(60.0f * pi / 180.0f), (radian)(60.0f * pi / 180.0f));
 
       Quaternion elevationRot;
       elevationRot.SetAngleAxis(elevation, Vector3(1, 0, 0));
@@ -1519,9 +1523,9 @@ void Match::UpdateIngameCamera() {
       Vector3 lookTarget = look.target;
       auto pitchForPose = [&](const Vector3& camPos) {
         Vector3 toTarget = lookTarget - camPos;
-        float groundDist = std::max(toTarget.coords[0] * toTarget.coords[0] +
-                                        toTarget.coords[1] * toTarget.coords[1],
-                                    1.0f);
+        float groundDist = std::max(
+            toTarget.coords[0] * toTarget.coords[0] + toTarget.coords[1] * toTarget.coords[1],
+            1.0f);
         groundDist = sqrt(groundDist);
         float verticalDrop = std::max(camPos.coords[2] - lookTarget.coords[2], 1.0f);
         return atan2(groundDist, verticalDrop);
@@ -1575,14 +1579,13 @@ void Match::UpdateIngameCamera() {
           playerCamBlending = false;
         playerCamYaw = blunted::LerpAngle(playerCamBlendFromYaw, targetYaw, s);
         playerCamPosition = playerCamBlendFromPos * (1.0f - s) + behindPos(playerCamYaw) * s;
-        playerCamPitch = blunted::LerpAngle(playerCamBlendFromPitch,
-                                            pitchForPose(playerCamPosition), s);
+        playerCamPitch =
+            blunted::LerpAngle(playerCamBlendFromPitch, pitchForPose(playerCamPosition), s);
       } else {
         // Ordinary follow: ease the rendered yaw toward the mode target, then
         // derive position from that rendered yaw so the camera orbits the player
         // while rotating rather than jumping to a new behind-position.
-        playerCamYaw = blunted::ApproachYaw(playerCamYaw, targetYaw, dt,
-                                            kPlayerCamYawApproachSec);
+        playerCamYaw = blunted::ApproachYaw(playerCamYaw, targetYaw, dt, kPlayerCamYawApproachSec);
         float followBlend = 1.0f - exp(-dt / kPlayerCamFollowSmoothSec);
         Vector3 pos = behindPos(playerCamYaw);
         playerCamPosition = playerCamPosition * (1.0f - followBlend) + pos * followBlend;

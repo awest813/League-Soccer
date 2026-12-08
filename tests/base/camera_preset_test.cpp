@@ -463,8 +463,10 @@ TEST(CameraPresetsOpacity, FirstPersonApplies25Percent) {
 // Every other named preset applies 100% opacity, overwriting whatever was set.
 TEST(CameraPresetsOpacity, OtherNamedPresetsApply100Percent) {
   for (const CameraPresetDef& preset : CameraPresets()) {
-    if (preset.id == e_CameraPreset::Custom) continue;
-    if (preset.id == e_CameraPreset::FirstPersonLike) continue;
+    if (preset.id == e_CameraPreset::Custom)
+      continue;
+    if (preset.id == e_CameraPreset::FirstPersonLike)
+      continue;
     // Start from a dimmed state to prove the preset restores full opacity.
     CameraMenuState state{e_CameraPerspective_Broadcast, 0.50f, 0.30f, 0.40f, 0.00f, 25};
     ApplyCameraPreset(preset.id, state);

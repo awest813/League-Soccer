@@ -13,10 +13,10 @@
 // Uses blunted::Properties directly (the same configuration mechanism Match
 // reads at construction and CameraPage writes on change).
 
-#include <gtest/gtest.h>
-
 #include <cmath>
 #include <string>
+
+#include <gtest/gtest.h>
 
 #include "base/properties.hpp"
 #include "menu/ingame/minimapsettings.hpp"
@@ -39,10 +39,12 @@ constexpr float kPitchHalfH = 36.0f;  // short axis
 // The pitch centre maps to the middle of the minimap in both orientations.
 TEST(MinimapCoordinateMapping, CentreMapsToCentre) {
   float x = 0.0f, y = 0.0f;
-  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x,
+                         y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_FLOAT_EQ(y, 0.5f);
-  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x, y);
+  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x,
+                         y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_FLOAT_EQ(y, 0.5f);
 }
@@ -52,13 +54,16 @@ TEST(MinimapCoordinateMapping, CentreMapsToCentre) {
 // (world +x) at the right, and world +y (far touchline) is at the top.
 TEST(MinimapCoordinateMapping, HorizontalMatchesBroadcastConvention) {
   float x = 0.0f, y = 0.0f;
-  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   EXPECT_LT(x, 0.5f);
   EXPECT_FLOAT_EQ(y, 0.5f);
-  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   EXPECT_GT(x, 0.5f);
   EXPECT_FLOAT_EQ(y, 0.5f);
-  MinimapMapPitchToRadar(0.0f, kPitchHalfH, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(0.0f, kPitchHalfH, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_LT(y, 0.5f);  // far touchline at the top (y grows downward)
 }
@@ -69,10 +74,12 @@ TEST(MinimapCoordinateMapping, HorizontalMatchesBroadcastConvention) {
 // -x) at the bottom; the minimap matches that exactly.
 TEST(MinimapCoordinateMapping, VerticalPlacesTopGoalAtTop) {
   float x = 0.0f, y = 0.0f;
-  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x, y);
+  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Vertical, x, y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_LT(y, 0.5f);  // far goal (+x) appears at the top
-  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x, y);
+  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Vertical, x, y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_GT(y, 0.5f);  // near goal (-x) appears at the bottom
 }
@@ -93,15 +100,16 @@ TEST(MinimapCoordinateMapping, VerticalMarkersAlignWithRotatedBackground) {
   // rotated_y = x_frac (x_frac/y_frac are the original landscape texture fractions).
   const WorldPoint points[] = {
       // world x, world y, rotated-x, rotated-y
-      {kPitchHalfW, 0.0f, 0.5f, 0.0f},          // far goal (+x): top centre
-      {-kPitchHalfW, 0.0f, 0.5f, 1.0f},         // near goal (-x): bottom centre
-      {0.0f, kPitchHalfH, 0.0f, 0.5f},          // world +y touchline: left
-      {0.0f, -kPitchHalfH, 1.0f, 0.5f},         // world -y touchline: right
-      {kPitchHalfW, kPitchHalfH, 0.0f, 0.0f},   // +x/+y corner: top-left
+      {kPitchHalfW, 0.0f, 0.5f, 0.0f},         // far goal (+x): top centre
+      {-kPitchHalfW, 0.0f, 0.5f, 1.0f},        // near goal (-x): bottom centre
+      {0.0f, kPitchHalfH, 0.0f, 0.5f},         // world +y touchline: left
+      {0.0f, -kPitchHalfH, 1.0f, 0.5f},        // world -y touchline: right
+      {kPitchHalfW, kPitchHalfH, 0.0f, 0.0f},  // +x/+y corner: top-left
   };
   for (const WorldPoint& p : points) {
     float x = 0.0f, y = 0.0f;
-    MinimapMapPitchToRadar(p.wx, p.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x, y);
+    MinimapMapPitchToRadar(p.wx, p.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, x,
+                           y);
     // Both markers and background share the same 2% inset, so compare the mapped
     // position against the background fraction shifted by that inset.
     EXPECT_NEAR(x, p.textureNx * 0.96f + 0.02f, 0.001f)
@@ -122,8 +130,8 @@ TEST(MinimapCoordinateMapping, VerticalMarkersAlignWithRotatedBackground) {
 TEST(MinimapCoordinateMapping, PlayableFieldCalibrationMatchesTextureMargins) {
   // Measured radar.png geometry (landscape).
   const float texW = 1100.0f, texH = 720.0f;
-  const float goalLineL = 22.5f, goalLineR = 1077.5f;  // goal lines (vertical, x)
-  const float touchTop = 14.5f, touchBot = 704.5f;     // touchlines (horizontal, y)
+  const float goalLineL = 22.5f, goalLineR = 1077.5f;    // goal lines (vertical, x)
+  const float touchTop = 14.5f, touchBot = 704.5f;       // touchlines (horizontal, y)
   const float fieldFx = (goalLineR - goalLineL) / texW;  // 1055/1100
   const float fieldFy = (touchBot - touchTop) / texH;    // 690/720
   // The world pitch occupies the same central fraction on both axes.
@@ -144,7 +152,8 @@ TEST(MinimapCoordinateMapping, PlayableFieldCalibrationMatchesTextureMargins) {
   };
   for (const EdgePoint& e : edges) {
     float x = 0.0f, y = 0.0f;
-    MinimapMapPitchToRadar(e.wx, e.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+    MinimapMapPitchToRadar(e.wx, e.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal,
+                           x, y);
     EXPECT_NEAR(x, e.expectedX, 0.002f) << "boundary x for world (" << e.wx << "," << e.wy << ")";
     EXPECT_NEAR(y, e.expectedY, 0.002f) << "boundary y for world (" << e.wx << "," << e.wy << ")";
   }
@@ -255,10 +264,9 @@ void ProjectWorld(const MinimapScreenGeometry& geom, float wx, float wy,
 // marking, in BOTH orientations -- proving background and markers share one screen
 // coordinate system rather than two independent transforms.
 TEST(MinimapScreenGeometry, BoundaryMarkersLandOnBackgroundMarkings) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry geom = ComputeMinimapScreenGeometry(
-        kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom =
+        ComputeMinimapScreenGeometry(kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
     const float left = geom.FieldX;
     const float right = geom.FieldX + geom.FieldW;
     const float top = geom.FieldY;
@@ -274,17 +282,13 @@ TEST(MinimapScreenGeometry, BoundaryMarkersLandOnBackgroundMarkings) {
       float wx, wy, ex, ey;
     };
     const Edge edges[] = {
-        {kPitchHalfW, 0.0f,
-         orientation == e_MinimapOrientation::Horizontal ? right : centreX,
+        {kPitchHalfW, 0.0f, orientation == e_MinimapOrientation::Horizontal ? right : centreX,
          orientation == e_MinimapOrientation::Horizontal ? centreY : top},
-        {-kPitchHalfW, 0.0f,
-         orientation == e_MinimapOrientation::Horizontal ? left : centreX,
+        {-kPitchHalfW, 0.0f, orientation == e_MinimapOrientation::Horizontal ? left : centreX,
          orientation == e_MinimapOrientation::Horizontal ? centreY : bottom},
-        {0.0f, kPitchHalfH,
-         orientation == e_MinimapOrientation::Horizontal ? centreX : left,
+        {0.0f, kPitchHalfH, orientation == e_MinimapOrientation::Horizontal ? centreX : left,
          orientation == e_MinimapOrientation::Horizontal ? top : centreY},
-        {0.0f, -kPitchHalfH,
-         orientation == e_MinimapOrientation::Horizontal ? centreX : right,
+        {0.0f, -kPitchHalfH, orientation == e_MinimapOrientation::Horizontal ? centreX : right,
          orientation == e_MinimapOrientation::Horizontal ? bottom : centreY},
     };
     for (const Edge& e : edges) {
@@ -319,17 +323,17 @@ TEST(MinimapScreenGeometry, VerticalWorldMovementDirectionAndDistance) {
   geom.WorldToScreenPixels(0.0f, kPitchHalfH, e_MinimapOrientation::Vertical, plusYx, plusYy);
   geom.WorldToScreenPixels(0.0f, -kPitchHalfH, e_MinimapOrientation::Vertical, minusYx, minusYy);
   EXPECT_LT(plusYx, minusYx) << "world +y must be left of world -y";
-  EXPECT_NEAR(minusYx - plusYx, geom.FieldW, 0.5f) << "touchline-to-touchline spans the field width";
+  EXPECT_NEAR(minusYx - plusYx, geom.FieldW, 0.5f)
+      << "touchline-to-touchline spans the field width";
 }
 
 // Players outside the pitch must remain OUTSIDE the drawn markings at the correct
 // proportional distance (the field is a uniform-fraction inset of the box), in
 // both orientations -- keeping the correct throw-in / goalkeeper behaviour.
 TEST(MinimapScreenGeometry, OutsidePitchPlayersStayOutsideMarkings) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry geom = ComputeMinimapScreenGeometry(
-        kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom =
+        ComputeMinimapScreenGeometry(kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
     const float metresOutside = 2.0f;
     // Keeper behind the far goal line (world x beyond +pitchHalfW) is further
     // toward the far end than the goal line itself.
@@ -369,11 +373,10 @@ TEST(MinimapScreenGeometry, OutsidePitchPlayersStayOutsideMarkings) {
 // on-screen aspect ratio in both orientations (not stretched by the GUI's
 // anisotropic percent->pixel conversion).
 TEST(MinimapScreenGeometry, MarkersRetainSquareScreenProportions) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
     for (int size : {100, 250}) {
-      const MinimapScreenGeometry geom = ComputeMinimapScreenGeometry(
-          kWinW, kWinH, e_MinimapPosition::Bottom, orientation, size);
+      const MinimapScreenGeometry geom =
+          ComputeMinimapScreenGeometry(kWinW, kWinH, e_MinimapPosition::Bottom, orientation, size);
       for (float markerPx : {geom.AvatarSizePx, geom.BallSizePx}) {
         float wPx = 0.0f, hPx = 0.0f;
         MarkerPixelSize(markerPx, wPx, hPx);
@@ -420,19 +423,18 @@ TEST(MinimapScreenGeometry, MarkersAndDimensionsScaleCoherently) {
 // The pixel-space background dimensions must scale by exactly the requested size
 // multiplier at every supported size, preserving the texture's aspect ratio.
 TEST(MinimapScreenGeometry, BackgroundPixelDimensionsScaleBySizeMultiplier) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry base = ComputeMinimapScreenGeometry(
-        kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry base =
+        ComputeMinimapScreenGeometry(kWinW, kWinH, e_MinimapPosition::Bottom, orientation, 100);
     for (int size : {150, 200, 250}) {
-      const MinimapScreenGeometry scaled = ComputeMinimapScreenGeometry(
-          kWinW, kWinH, e_MinimapPosition::Bottom, orientation, size);
+      const MinimapScreenGeometry scaled =
+          ComputeMinimapScreenGeometry(kWinW, kWinH, e_MinimapPosition::Bottom, orientation, size);
       const float mult = size / 100.0f;
       EXPECT_NEAR(scaled.BackgroundW, base.BackgroundW * mult, 0.5f);
       EXPECT_NEAR(scaled.BackgroundH, base.BackgroundH * mult, 0.5f);
       // Aspect ratio is preserved at every size.
-      EXPECT_NEAR(scaled.BackgroundW / scaled.BackgroundH,
-                  base.BackgroundW / base.BackgroundH, 0.001f);
+      EXPECT_NEAR(scaled.BackgroundW / scaled.BackgroundH, base.BackgroundW / base.BackgroundH,
+                  0.001f);
     }
   }
 }
@@ -458,17 +460,22 @@ TEST(MinimapScreenGeometry, HorizontalGeometryUnchanged) {
 // four pitch boundaries land symmetrically -- no stretching of the field itself.
 TEST(MinimapCoordinateMapping, FieldInsetIsUniformAndCentred) {
   float x = 0.0f, y = 0.0f;
-  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(0.0f, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x,
+                         y);
   EXPECT_FLOAT_EQ(x, 0.5f);
   EXPECT_FLOAT_EQ(y, 0.5f);
   // Equal distances either side of centre on both axes.
-  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   const float right = x;
-  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(-kPitchHalfW, 0.0f, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   EXPECT_NEAR(right - 0.5f, 0.5f - x, 0.0001f);
-  MinimapMapPitchToRadar(0.0f, kPitchHalfH, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(0.0f, kPitchHalfH, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   const float top = y;
-  MinimapMapPitchToRadar(0.0f, -kPitchHalfH, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+  MinimapMapPitchToRadar(0.0f, -kPitchHalfH, kPitchHalfW, kPitchHalfH,
+                         e_MinimapOrientation::Horizontal, x, y);
   EXPECT_NEAR(0.5f - top, y - 0.5f, 0.0001f);
 }
 
@@ -487,7 +494,8 @@ TEST(MinimapCoordinateMapping, HorizontalMarkersAlignWithBackground) {
   };
   for (const WorldPoint& p : points) {
     float x = 0.0f, y = 0.0f;
-    MinimapMapPitchToRadar(p.wx, p.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, x, y);
+    MinimapMapPitchToRadar(p.wx, p.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal,
+                           x, y);
     EXPECT_NEAR(x, p.nx * 0.96f + 0.02f, 0.001f);
     EXPECT_NEAR(y, p.ny * 0.96f + 0.02f, 0.001f);
   }
@@ -503,8 +511,10 @@ TEST(MinimapCoordinateMapping, OrientationsTransformConsistently) {
   const Sample samples[] = {{-20.0f, 10.0f}, {30.0f, -25.0f}, {0.0f, 18.0f}, {-55.0f, -36.0f}};
   for (const Sample& s : samples) {
     float hx, hy, vx, vy;
-    MinimapMapPitchToRadar(s.wx, s.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, hx, hy);
-    MinimapMapPitchToRadar(s.wx, s.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, vx, vy);
+    MinimapMapPitchToRadar(s.wx, s.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal,
+                           hx, hy);
+    MinimapMapPitchToRadar(s.wx, s.wy, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, vx,
+                           vy);
     // Both stay inside the margin-inset unit square.
     for (float v : {hx, hy, vx, vy}) {
       EXPECT_GE(v, 0.02f - 1e-4f);
@@ -513,8 +523,10 @@ TEST(MinimapCoordinateMapping, OrientationsTransformConsistently) {
     // World +y (left in vertical, top in horizontal) maps to smaller horizontal
     // and vertical radar coordinates respectively, preserving the arrangement.
     float hx2, hy2, vx2, vy2;
-    MinimapMapPitchToRadar(s.wx, s.wy + 5.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Horizontal, hx2, hy2);
-    MinimapMapPitchToRadar(s.wx, s.wy + 5.0f, kPitchHalfW, kPitchHalfH, e_MinimapOrientation::Vertical, vx2, vy2);
+    MinimapMapPitchToRadar(s.wx, s.wy + 5.0f, kPitchHalfW, kPitchHalfH,
+                           e_MinimapOrientation::Horizontal, hx2, hy2);
+    MinimapMapPitchToRadar(s.wx, s.wy + 5.0f, kPitchHalfW, kPitchHalfH,
+                           e_MinimapOrientation::Vertical, vx2, vy2);
     EXPECT_LT(hy2, hy);  // further +y -> higher (smaller y) on a horizontal minimap
     EXPECT_LT(vx2, vx);  // further +y -> further left (smaller x) on a vertical minimap
   }
@@ -526,8 +538,8 @@ TEST(MinimapCoordinateMapping, OrientationsTransformConsistently) {
 // exactly: a 27.5 x 18 background centred at the bottom with a 4% bottom margin
 // (the original background bottom edge sat at y=96).
 TEST(MinimapLayout, DefaultReproducesOriginalRadar) {
-  const MinimapLayout layout = ComputeMinimapLayout(
-      100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Horizontal, 100);
+  const MinimapLayout layout = ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                                                    e_MinimapOrientation::Horizontal, 100);
   EXPECT_FLOAT_EQ(layout.width, 27.5f);
   EXPECT_FLOAT_EQ(layout.height, 18.0f);
   EXPECT_FLOAT_EQ(layout.bgWidth, 27.5f);
@@ -612,12 +624,12 @@ float OnScreenPixelAspect(const MinimapLayout& layout) {
 
 TEST(MinimapLayout, OrientationControlsAspect) {
   for (int size : {100, 150, 200, 250}) {
-    const MinimapLayout horizontal = ComputeMinimapLayout(
-        100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Horizontal, size,
-        kWindowAspect);
-    const MinimapLayout vertical = ComputeMinimapLayout(
-        100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Vertical, size,
-        kWindowAspect);
+    const MinimapLayout horizontal =
+        ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                             e_MinimapOrientation::Horizontal, size, kWindowAspect);
+    const MinimapLayout vertical =
+        ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                             e_MinimapOrientation::Vertical, size, kWindowAspect);
     // On screen, horizontal is wider than tall and vertical is taller than wide.
     EXPECT_GT(OnScreenPixelAspect(horizontal), 1.0f);
     EXPECT_LT(OnScreenPixelAspect(vertical), 1.0f);
@@ -631,12 +643,12 @@ TEST(MinimapLayout, OrientationControlsAspect) {
 // short" bug). The layout must divide widths by the window aspect so the on-screen
 // pixel ratio is 360/550.
 TEST(MinimapLayout, VerticalContainerUsesRotatedAspect) {
-  const MinimapLayout horizontal = ComputeMinimapLayout(
-      100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Horizontal, 100,
-      kWindowAspect);
-  const MinimapLayout vertical = ComputeMinimapLayout(
-      100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Vertical, 100,
-      kWindowAspect);
+  const MinimapLayout horizontal =
+      ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                           e_MinimapOrientation::Horizontal, 100, kWindowAspect);
+  const MinimapLayout vertical =
+      ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                           e_MinimapOrientation::Vertical, 100, kWindowAspect);
   EXPECT_FLOAT_EQ(vertical.height, horizontal.height);  // both 18% tall
   EXPECT_NEAR(OnScreenPixelAspect(vertical), 360.0f / 550.0f, 0.001f);
   EXPECT_LT(OnScreenPixelAspect(vertical), 1.0f);  // genuinely portrait on screen
@@ -660,9 +672,9 @@ TEST(MinimapLayout, VerticalBoxMatchesRotatedTextureAspectRatio) {
   const float kRotatedAspect = kRotatedW / kRotatedH;  // 720/1100 = 0.6545 (portrait)
 
   for (int size : {100, 150, 200, 250}) {
-    const MinimapLayout vertical = ComputeMinimapLayout(
-        100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Vertical, size,
-        kWindowAspect);
+    const MinimapLayout vertical =
+        ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                             e_MinimapOrientation::Vertical, size, kWindowAspect);
     // The ON-SCREEN width/height must equal the rotated texture's width/height.
     EXPECT_NEAR(OnScreenPixelAspect(vertical), kRotatedAspect, 0.001f)
         << "vertical on-screen aspect at " << size << "%";
@@ -676,12 +688,12 @@ TEST(MinimapLayout, VerticalBoxMatchesRotatedTextureAspectRatio) {
   // Horizontal must keep the landscape ratio ON SCREEN (the unrotated texture's
   // ratio), i.e. the reciprocal of the vertical one -- confirming the two are true
   // 90-degree rotations of each other and horizontal is left unchanged.
-  const MinimapLayout horizontal = ComputeMinimapLayout(
-      100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Horizontal, 100,
-      kWindowAspect);
-  const MinimapLayout vertical = ComputeMinimapLayout(
-      100.0f, 100.0f, e_MinimapPosition::Bottom, e_MinimapOrientation::Vertical, 100,
-      kWindowAspect);
+  const MinimapLayout horizontal =
+      ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                           e_MinimapOrientation::Horizontal, 100, kWindowAspect);
+  const MinimapLayout vertical =
+      ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom,
+                           e_MinimapOrientation::Vertical, 100, kWindowAspect);
   EXPECT_NEAR(OnScreenPixelAspect(horizontal), kTexW / kTexH, 0.001f);
   EXPECT_NEAR(OnScreenPixelAspect(horizontal) * OnScreenPixelAspect(vertical), 1.0f, 0.001f);
 }
@@ -694,8 +706,8 @@ TEST(MinimapLayout, ContainerStaysAnchoredAcrossSizes) {
                                                e_MinimapOrientation::Vertical};
   for (e_MinimapOrientation orientation : orientations) {
     for (int size : {100, 150, 200, 250}) {
-      const MinimapLayout bottom = ComputeMinimapLayout(
-          100.0f, 100.0f, e_MinimapPosition::Bottom, orientation, size);
+      const MinimapLayout bottom =
+          ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Bottom, orientation, size);
       const MinimapLayout top =
           ComputeMinimapLayout(100.0f, 100.0f, e_MinimapPosition::Top, orientation, size);
       const MinimapLayout left =
@@ -748,8 +760,7 @@ TEST(MinimapConfig, MissingKeysDefaultToHistoricalValues) {
 
 // Every highlight mode round-trips through its stable serialized name.
 TEST(MinimapConfig, HighlightModeRoundTrip) {
-  const e_MinimapHighlightMode modes[] = {e_MinimapHighlightMode::Off,
-                                          e_MinimapHighlightMode::On,
+  const e_MinimapHighlightMode modes[] = {e_MinimapHighlightMode::Off, e_MinimapHighlightMode::On,
                                           e_MinimapHighlightMode::OnExceptCpu};
   for (e_MinimapHighlightMode mode : modes) {
     Properties config;
@@ -972,10 +983,9 @@ const int kPauseWindowH = 1080;
 // not silently clipped); the test pins the exact offset rather than assuming the
 // box stays inside the rect.
 TEST(MinimapRectGeometry, BackgroundIsCentredThenPannedByRenderedPitchFraction) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry geom = ComputeMinimapRectGeometry(
-        kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom =
+        ComputeMinimapRectGeometry(kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
     EXPECT_GT(geom.BackgroundW, 0.0f);
     EXPECT_GT(geom.BackgroundH, 0.0f);
     // Centring, then the exact 1/3-width and 1/4-height pan.
@@ -1003,10 +1013,9 @@ TEST(MinimapRectGeometry, BackgroundIsCentredThenPannedByRenderedPitchFraction) 
 // point and so overhangs by at most its own radius, exactly as the on-pitch
 // minimap's markers overhang the pitch markings into the background's margin.
 TEST(MinimapRectGeometry, BoundaryMarkersStayAlignedWithPannedBackground) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry geom = ComputeMinimapRectGeometry(
-        kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry geom =
+        ComputeMinimapRectGeometry(kPauseRectW, kPauseRectH, kPauseWindowH, orientation, 200);
     struct Edge {
       float wx, wy;
     };
@@ -1025,8 +1034,7 @@ TEST(MinimapRectGeometry, BoundaryMarkersStayAlignedWithPannedBackground) {
       EXPECT_LE(sx, geom.BackgroundX + geom.BackgroundW + 0.5f)
           << "marker centre right of background";
       EXPECT_GE(sy, geom.BackgroundY - 0.5f) << "marker centre above background";
-      EXPECT_LE(sy, geom.BackgroundY + geom.BackgroundH + 0.5f)
-          << "marker centre below background";
+      EXPECT_LE(sy, geom.BackgroundY + geom.BackgroundH + 0.5f) << "marker centre below background";
     }
     // The whole unit (background + markers) is shifted right/down by exactly the
     // rendered pitch's 1/3 width and 1/4 height from its centred position, so the
@@ -1058,14 +1066,13 @@ TEST(MinimapRectGeometry, KeeperBehindGoalLineStaysInsideEmbeddedRect) {
 // 200% really renders twice the base on-screen size.
 TEST(MinimapRectGeometry, MatchesHudMinimapSizingAtSameScale) {
   for (int size : {100, 150, 200, 250}) {
-    for (auto orientation :
-         {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
       const MinimapScreenGeometry hud = ComputeMinimapScreenGeometry(
           1920, kPauseWindowH, e_MinimapPosition::Bottom, orientation, size);
       // A container generously larger than the box applies no fitting, so the
       // embedded box must equal the HUD box.
-      const MinimapScreenGeometry embedded = ComputeMinimapRectGeometry(
-          1920, kPauseWindowH, kPauseWindowH, orientation, size);
+      const MinimapScreenGeometry embedded =
+          ComputeMinimapRectGeometry(1920, kPauseWindowH, kPauseWindowH, orientation, size);
       EXPECT_NEAR(embedded.BackgroundW, hud.BackgroundW, 0.01f)
           << "size " << size << " width mismatch";
       EXPECT_NEAR(embedded.BackgroundH, hud.BackgroundH, 0.01f)
@@ -1080,14 +1087,13 @@ TEST(MinimapRectGeometry, MatchesHudMinimapSizingAtSameScale) {
 // independent of whatever the user's minimap-size setting is: the caller overrides
 // the size on the resolved settings, so the stored value is irrelevant.
 TEST(MinimapRectGeometry, FixedPauseScaleIsTwiceBaseSize) {
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
     // A 1920-wide container swallows the 200% Horizontal box (594px) and the 200%
     // Vertical box (594px tall fits 1080), so no fitting is applied here.
-    const MinimapScreenGeometry base = ComputeMinimapRectGeometry(
-        1920, kPauseWindowH, kPauseWindowH, orientation, 100);
-    const MinimapScreenGeometry pause = ComputeMinimapRectGeometry(
-        1920, kPauseWindowH, kPauseWindowH, orientation, 200);
+    const MinimapScreenGeometry base =
+        ComputeMinimapRectGeometry(1920, kPauseWindowH, kPauseWindowH, orientation, 100);
+    const MinimapScreenGeometry pause =
+        ComputeMinimapRectGeometry(1920, kPauseWindowH, kPauseWindowH, orientation, 200);
     EXPECT_NEAR(pause.BackgroundW, base.BackgroundW * 2.0f, 0.01f) << "width";
     EXPECT_NEAR(pause.BackgroundH, base.BackgroundH * 2.0f, 0.01f) << "height";
     // Every marker diameter doubles with the pitch.
@@ -1139,14 +1145,12 @@ TEST(MinimapRectGeometry, SmallContainerShrinksLargeContainerCentres) {
   EXPECT_NEAR(small.BackgroundY, (400.0f - small.BackgroundH) * 0.5f + small.BackgroundH / 4.0f,
               0.01f);
 
-  const MinimapScreenGeometry large = ComputeMinimapRectGeometry(
-      4000, 2000, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
+  const MinimapScreenGeometry large =
+      ComputeMinimapRectGeometry(4000, 2000, kPauseWindowH, e_MinimapOrientation::Horizontal, 200);
   EXPECT_NEAR(large.BackgroundW, raw.first, 0.01f);
   EXPECT_NEAR(large.BackgroundH, raw.second, 0.01f);
-  EXPECT_NEAR(large.BackgroundX,
-              (4000.0f - raw.first) * 0.5f + raw.first / 3.0f, 0.01f);
-  EXPECT_NEAR(large.BackgroundY,
-              (2000.0f - raw.second) * 0.5f + raw.second / 4.0f, 0.01f);
+  EXPECT_NEAR(large.BackgroundX, (4000.0f - raw.first) * 0.5f + raw.first / 3.0f, 0.01f);
+  EXPECT_NEAR(large.BackgroundY, (2000.0f - raw.second) * 0.5f + raw.second / 4.0f, 0.01f);
 }
 
 // Degenerate containers produce an empty geometry rather than a divide-by-zero.
@@ -1172,10 +1176,9 @@ TEST(MinimapRectGeometry, PauseColumnPansFixedScaleWithinFrame) {
   const int frameH = int(1080 * 0.84f);
   const int rectW = int(frameW * 0.38f);
   const int rectH = int(frameH * 0.49f);
-  for (auto orientation :
-       {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
-    const MinimapScreenGeometry embedded = ComputeMinimapRectGeometry(
-        rectW, rectH, 1080, orientation, 200);
+  for (auto orientation : {e_MinimapOrientation::Horizontal, e_MinimapOrientation::Vertical}) {
+    const MinimapScreenGeometry embedded =
+        ComputeMinimapRectGeometry(rectW, rectH, 1080, orientation, 200);
     // The box is centred then panned by its own 1/3 width and 1/4 height.
     const float centreX = (float(rectW) - embedded.BackgroundW) * 0.5f;
     const float centreY = (float(rectH) - embedded.BackgroundH) * 0.5f;
@@ -1193,8 +1196,8 @@ TEST(MinimapRectGeometry, PauseColumnPansFixedScaleWithinFrame) {
     EXPECT_LE(embedded.BackgroundX + embedded.BackgroundW, float(frameW));
     EXPECT_LE(embedded.BackgroundY + embedded.BackgroundH, float(frameH));
     // It is still larger than the 100% box would be in the same column.
-    const MinimapScreenGeometry base = ComputeMinimapRectGeometry(
-        rectW, rectH, 1080, orientation, 100);
+    const MinimapScreenGeometry base =
+        ComputeMinimapRectGeometry(rectW, rectH, 1080, orientation, 100);
     EXPECT_GT(embedded.BackgroundW, base.BackgroundW);
     EXPECT_GT(embedded.BackgroundH, base.BackgroundH);
   }

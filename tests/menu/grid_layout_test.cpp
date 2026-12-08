@@ -152,7 +152,7 @@ TEST(MenuGridLayout, CameraHudMinimapRowsAreCompact) {
   const int pauseLabel = 9, pauseSelector = 10;
 
   // Label sits directly above its selector with the compact pitch.
-  EXPECT_FLOAT_EQ(rowTop(positionSelector) - rowTop(positionLabel), 3.0f);   // 2 + margins
+  EXPECT_FLOAT_EQ(rowTop(positionSelector) - rowTop(positionLabel), 3.0f);  // 2 + margins
   EXPECT_FLOAT_EQ(rowTop(orientationSelector) - rowTop(orientationLabel), 3.0f);
   EXPECT_FLOAT_EQ(rowTop(highlightSelector) - rowTop(highlightLabel), 3.0f);
   EXPECT_FLOAT_EQ(rowTop(pauseSelector) - rowTop(pauseLabel), 3.0f);

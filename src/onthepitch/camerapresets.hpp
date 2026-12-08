@@ -77,11 +77,11 @@ inline const std::vector<CameraPresetDef>& CameraPresets() {
       {e_CameraPreset::FirstPersonLike, "1st Person Like", "firstperson",
        e_CameraPerspective_Player, 1.00f, 0.00f, 0.08f, 0.88f, 25},
       {e_CameraPreset::ThirdPersonLow, "3rd Person Low", "thirdperson_low",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f, 100},
+       e_CameraPerspective_Player, 0.74f, 0.28f, 0.12f, 0.88f, 100},
       {e_CameraPreset::ThirdPersonMedium, "3rd Person Medium", "thirdperson_medium",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f, 100},
+       e_CameraPerspective_Player, 0.74f, 0.28f, 0.32f, 0.88f, 100},
       {e_CameraPreset::ThirdPersonHigh, "3rd Person High", "thirdperson_high",
-        e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f, 100},
+       e_CameraPerspective_Player, 0.74f, 0.28f, 0.70f, 0.88f, 100},
   };
   return presets;
 }

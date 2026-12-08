@@ -7,7 +7,6 @@
 #include <utility>
 
 #include "base/properties.hpp"
-#include "gamedefines.hpp"
 
 namespace blunted {
 
@@ -18,33 +17,21 @@ namespace blunted {
 // (bottom-centre, 100%, horizontal/Broadcast orientation).
 
 // Which screen edge the minimap is anchored to.
-enum class e_MinimapPosition {
-  Bottom = 0,
-  Top,
-  Left,
-  Right
-};
+enum class e_MinimapPosition { Bottom = 0, Top, Left, Right };
 
 // Orientation of the pitch representation and of the player/ball markers.
 // Horizontal follows the Broadcast-camera convention (long axis left-right,
 // goals at the left/right ends); Vertical follows the Vertical-camera
 // convention (long axis bottom-to-top, goals at the bottom/top ends). The
 // setting is independent of the active camera perspective.
-enum class e_MinimapOrientation {
-  Horizontal = 0,
-  Vertical
-};
+enum class e_MinimapOrientation { Horizontal = 0, Vertical };
 
 // How the minimap highlights active players (those with a visible above-player
 // name indicator). Off disables the yellow ring entirely; On reproduces the
 // historical behaviour of highlighting every active player; OnExceptCpu keeps the
 // yellow ring for human-controlled active players but suppresses it for the
 // CPU-controlled designated active player (the CPU opponent's "selected" player).
-enum class e_MinimapHighlightMode {
-  Off = 0,
-  On,
-  OnExceptCpu
-};
+enum class e_MinimapHighlightMode { Off = 0, On, OnExceptCpu };
 
 const e_MinimapPosition e_Default_MinimapPosition = e_MinimapPosition::Bottom;
 const int _default_MinimapSize = 100;
@@ -69,11 +56,15 @@ inline const bool kDefault_MinimapPauseMenu = true;
 // Stable, non-localized strings written to the configuration file.
 inline const char* MinimapPositionName(e_MinimapPosition position) {
   switch (position) {
-    case e_MinimapPosition::Top: return "top";
-    case e_MinimapPosition::Left: return "left";
-    case e_MinimapPosition::Right: return "right";
+    case e_MinimapPosition::Top:
+      return "top";
+    case e_MinimapPosition::Left:
+      return "left";
+    case e_MinimapPosition::Right:
+      return "right";
     case e_MinimapPosition::Bottom:
-    default: return "bottom";
+    default:
+      return "bottom";
   }
 }
 
@@ -84,14 +75,18 @@ inline const char* MinimapOrientationName(e_MinimapOrientation orientation) {
 // Missing, malformed or out-of-range stored values fall back to the historical
 // default so existing users and corrupt configurations behave exactly as before.
 inline e_MinimapPosition SanitizeMinimapPosition(const std::string& value) {
-  if (value == "top") return e_MinimapPosition::Top;
-  if (value == "left") return e_MinimapPosition::Left;
-  if (value == "right") return e_MinimapPosition::Right;
+  if (value == "top")
+    return e_MinimapPosition::Top;
+  if (value == "left")
+    return e_MinimapPosition::Left;
+  if (value == "right")
+    return e_MinimapPosition::Right;
   return e_MinimapPosition::Bottom;
 }
 
 inline e_MinimapOrientation SanitizeMinimapOrientation(const std::string& value) {
-  if (value == "vertical") return e_MinimapOrientation::Vertical;
+  if (value == "vertical")
+    return e_MinimapOrientation::Vertical;
   return e_MinimapOrientation::Horizontal;
 }
 
@@ -99,23 +94,29 @@ inline e_MinimapOrientation SanitizeMinimapOrientation(const std::string& value)
 // reproduces the historical behaviour, so existing users keep their highlights.
 inline const char* MinimapHighlightModeName(e_MinimapHighlightMode mode) {
   switch (mode) {
-    case e_MinimapHighlightMode::Off: return "off";
-    case e_MinimapHighlightMode::OnExceptCpu: return "on_except_cpu";
+    case e_MinimapHighlightMode::Off:
+      return "off";
+    case e_MinimapHighlightMode::OnExceptCpu:
+      return "on_except_cpu";
     case e_MinimapHighlightMode::On:
-    default: return "on";
+    default:
+      return "on";
   }
 }
 
 // Missing, malformed or out-of-range stored values fall back to On so existing
 // users and corrupt configurations keep the historical highlighting.
 inline e_MinimapHighlightMode SanitizeMinimapHighlightMode(const std::string& value) {
-  if (value == "off") return e_MinimapHighlightMode::Off;
-  if (value == "on_except_cpu") return e_MinimapHighlightMode::OnExceptCpu;
+  if (value == "off")
+    return e_MinimapHighlightMode::Off;
+  if (value == "on_except_cpu")
+    return e_MinimapHighlightMode::OnExceptCpu;
   return e_MinimapHighlightMode::On;
 }
 
 inline e_MinimapHighlightMode MinimapHighlightModeFromValue(int value) {
-  if (value < 0 || value > 2) return e_Default_MinimapHighlightMode;
+  if (value < 0 || value > 2)
+    return e_Default_MinimapHighlightMode;
   return static_cast<e_MinimapHighlightMode>(value);
 }
 
@@ -146,8 +147,10 @@ inline float MinimapScale(int percent) {
 }
 
 inline e_MinimapPosition MinimapPositionFromValue(int value) {
-  if (value < 0) return e_MinimapPosition::Bottom;
-  if (value > 3) return e_MinimapPosition::Bottom;
+  if (value < 0)
+    return e_MinimapPosition::Bottom;
+  if (value > 3)
+    return e_MinimapPosition::Bottom;
   return static_cast<e_MinimapPosition>(value);
 }
 
@@ -189,8 +192,8 @@ inline e_MinimapOrientation MinimapOrientationFromValue(int value) {
 inline const float kMinimapFieldFraction = 0.96f;
 
 inline void MinimapMapPitchToRadar(float worldX, float worldY, float pitchHalfLong,
-                                     float pitchHalfShort, e_MinimapOrientation orientation,
-                                     float& radarX, float& radarY) {
+                                   float pitchHalfShort, e_MinimapOrientation orientation,
+                                   float& radarX, float& radarY) {
   // Where the world pitch sits inside the minimap box, as a 0..1 fraction (y down).
   // The pitch markings fill kMinimapFieldFraction of the background texture, centred,
   // so the field lines land on the drawn touchlines/goal lines and anything beyond
@@ -200,8 +203,8 @@ inline void MinimapMapPitchToRadar(float worldX, float worldY, float pitchHalfLo
     nx = 0.5f - worldY / (pitchHalfShort * 2.0f);  // world +y -> left
     ny = 0.5f - worldX / (pitchHalfLong * 2.0f);   // far goal (+x) at the top
   } else {
-    nx = 0.5f + worldX / (pitchHalfLong * 2.0f);  // team 0's goal (-x) at the left
-    ny = 0.5f - worldY / (pitchHalfShort * 2.0f); // world +y (far touchline) at the top
+    nx = 0.5f + worldX / (pitchHalfLong * 2.0f);   // team 0's goal (-x) at the left
+    ny = 0.5f - worldY / (pitchHalfShort * 2.0f);  // world +y (far touchline) at the top
   }
   radarX = 0.5f + (nx - 0.5f) * kMinimapFieldFraction;
   radarY = 0.5f + (ny - 0.5f) * kMinimapFieldFraction;
@@ -275,8 +278,7 @@ inline MinimapLayout ComputeMinimapLayout(float windowWidthPercent, float window
   // Guard against a degenerate window aspect; fall back to isotropic percent space.
   const float aspect = (aspectRatio > 0.0f) ? aspectRatio : 1.0f;
   const float scale = MinimapScale(sizePercent);
-  const float availableWidth =
-      windowWidthPercent - kRadarEdgePadding * 2.0f;
+  const float availableWidth = windowWidthPercent - kRadarEdgePadding * 2.0f;
   const float availableHeight = windowHeightPercent - kRadarTopReserved - kRadarBottomReserved;
   if (availableWidth <= 0.0f || availableHeight <= 0.0f)
     return layout;
@@ -296,7 +298,8 @@ inline MinimapLayout ComputeMinimapLayout(float windowWidthPercent, float window
     bgWidth = bgHeight * kRadarHorizontalAspect / aspect;
   }
   // Keep the (already proportional) background inside the available area.
-  const float fitScale = std::min(1.0f, std::min(availableWidth / bgWidth, availableHeight / bgHeight));
+  const float fitScale =
+      std::min(1.0f, std::min(availableWidth / bgWidth, availableHeight / bgHeight));
   bgWidth *= fitScale;
   bgHeight *= fitScale;
 
@@ -369,6 +372,13 @@ inline const float kRadarLongShortAspect = 1100.0f / 720.0f;
 inline const float kMarkerAvatarShortFraction = 1.6f / 18.0f;
 inline const float kMarkerBallShortFraction = 1.2f / 18.0f;
 
+// Half-dimensions of the playable pitch in world metres (long axis = x, short
+// axis = y). These mirror the pitchHalfW/pitchHalfH constants in gamedefines.hpp;
+// they are repeated here so this header stays free of gamedefines.hpp (and the SDL
+// headers it pulls in) and can be compiled headlessly by the unit tests.
+inline const float kMinimapPitchHalfW = 55.0f;
+inline const float kMinimapPitchHalfH = 36.0f;
+
 // The complete minimap geometry computed in SCREEN PIXELS. This is the single
 // source of truth consumed by BOTH the background and the markers, so they can
 // never diverge: the background fills BackgroundW x BackgroundH at
@@ -408,11 +418,11 @@ struct MinimapScreenGeometry {
                            float& screenX, float& screenY) const {
     float nx, ny;  // 0..1 across the whole background box, y down
     if (orientation == e_MinimapOrientation::Vertical) {
-      nx = 0.5f - worldY / (pitchHalfH * 2.0f);  // world +y (far touchline) -> left
-      ny = 0.5f - worldX / (pitchHalfW * 2.0f);  // far goal (+x) at the top
+      nx = 0.5f - worldY / (kMinimapPitchHalfH * 2.0f);  // world +y (far touchline) -> left
+      ny = 0.5f - worldX / (kMinimapPitchHalfW * 2.0f);  // far goal (+x) at the top
     } else {
-      nx = 0.5f + worldX / (pitchHalfW * 2.0f);  // team 0's goal (-x) at the left
-      ny = 0.5f - worldY / (pitchHalfH * 2.0f);  // world +y (far touchline) at the top
+      nx = 0.5f + worldX / (kMinimapPitchHalfW * 2.0f);  // team 0's goal (-x) at the left
+      ny = 0.5f - worldY / (kMinimapPitchHalfH * 2.0f);  // world +y (far touchline) at the top
     }
     // The world pitch occupies the central kMinimapFieldFraction of the box;
     // compress around the centre so the field lines land on the drawn markings.
@@ -443,8 +453,8 @@ inline std::pair<float, float> FitMinimapBox(float bgW, float bgH, float maxW, f
 // The minimap box for a window height and size setting, before any fitting. The
 // short axis is kRadarBaseShortAxisPercent of the WINDOW height times the size
 // multiplier; the long axis follows from the texture's aspect ratio.
-inline std::pair<float, float> MinimapBoxSize(int windowHeightPx,
-                                              e_MinimapOrientation orientation, int sizePercent) {
+inline std::pair<float, float> MinimapBoxSize(int windowHeightPx, e_MinimapOrientation orientation,
+                                              int sizePercent) {
   const float shortPx =
       kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * MinimapScale(sizePercent);
   const float longPx = shortPx * kRadarLongShortAspect;
@@ -483,8 +493,7 @@ inline MinimapScreenGeometry FinishMinimapGeometry(int windowHeightPx,
 
   // Markers scale with the minimap's short axis so they stay proportionate to the
   // pitch at every size (and match the original radar at 100%).
-  const float shortPx =
-      kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * scale;
+  const float shortPx = kRadarBaseShortAxisPercent * 0.01f * windowHeightPx * scale;
   g.AvatarSizePx = shortPx * kMarkerAvatarShortFraction;
   g.BallSizePx = shortPx * kMarkerBallShortFraction;
   return g;
@@ -568,9 +577,9 @@ inline MinimapScreenGeometry ComputeMinimapScreenGeometry(int windowWidthPx, int
 // menu's left navigation column (Horizontal) and the statistics rows above
 // (Vertical).
 inline MinimapScreenGeometry ComputeMinimapRectGeometry(int rectWpx, int rectHpx,
-                                                         int windowHeightPx,
-                                                         e_MinimapOrientation orientation,
-                                                         int sizePercent) {
+                                                        int windowHeightPx,
+                                                        e_MinimapOrientation orientation,
+                                                        int sizePercent) {
   if (rectWpx <= 0 || rectHpx <= 0 || windowHeightPx <= 0)
     return MinimapScreenGeometry();
 
@@ -581,8 +590,7 @@ inline MinimapScreenGeometry ComputeMinimapRectGeometry(int rectWpx, int rectHpx
   const float bgH = fitted.second;
 
   return FinishMinimapGeometry(
-      windowHeightPx, orientation, sizePercent,
-      [rectWpx, rectHpx, bgW, bgH]() -> MinimapPlacedBox {
+      windowHeightPx, orientation, sizePercent, [rectWpx, rectHpx, bgW, bgH]() -> MinimapPlacedBox {
         // Centre, then translate by the rendered pitch's own dimensions.
         const float centreX = (rectWpx - bgW) * 0.5f;
         const float centreY = (rectHpx - bgH) * 0.5f;
@@ -604,10 +612,8 @@ inline MinimapScreenGeometry ComputeMinimapRectGeometry(int rectWpx, int rectHpx
 // dot never changes that dot's on-screen size or position.
 inline const char* const kMinimapAvatarSpriteTeam0 = "media/menu/radar/p1.png";
 inline const char* const kMinimapAvatarSpriteTeam1 = "media/menu/radar/p2.png";
-inline const char* const kMinimapAvatarSpriteTeam0Highlight =
-    "media/menu/radar/p1_highlight.png";
-inline const char* const kMinimapAvatarSpriteTeam1Highlight =
-    "media/menu/radar/p2_highlight.png";
+inline const char* const kMinimapAvatarSpriteTeam0Highlight = "media/menu/radar/p1_highlight.png";
+inline const char* const kMinimapAvatarSpriteTeam1Highlight = "media/menu/radar/p2_highlight.png";
 
 // Resolves the player-dot sprite for a team (0 or 1) and the player's above-player
 // name-indicator state. Pure so the selection is testable without a window manager
@@ -616,10 +622,8 @@ inline const char* const kMinimapAvatarSpriteTeam1Highlight =
 // bottom-corner HUD indicators or from human ownership alone.
 inline const char* MinimapAvatarSprite(int teamID, bool nameIndicatorActive) {
   if (teamID == 0)
-    return nameIndicatorActive ? kMinimapAvatarSpriteTeam0Highlight
-                               : kMinimapAvatarSpriteTeam0;
-  return nameIndicatorActive ? kMinimapAvatarSpriteTeam1Highlight
-                             : kMinimapAvatarSpriteTeam1;
+    return nameIndicatorActive ? kMinimapAvatarSpriteTeam0Highlight : kMinimapAvatarSpriteTeam0;
+  return nameIndicatorActive ? kMinimapAvatarSpriteTeam1Highlight : kMinimapAvatarSpriteTeam1;
 }
 
 // Resolves whether a given player dot is highlighted, combining the persisted
@@ -665,7 +669,8 @@ struct MinimapPresentation {
 // stored values fall back to On so existing users and corrupt configurations
 // keep the current behaviour. Independent of the HUD presentation settings.
 inline bool ResolveMinimapPauseMenu(const Properties* config) {
-  if (config == nullptr) return kDefault_MinimapPauseMenu;
+  if (config == nullptr)
+    return kDefault_MinimapPauseMenu;
   return config->GetBool(kMinimapPauseMenuKey, kDefault_MinimapPauseMenu);
 }
 

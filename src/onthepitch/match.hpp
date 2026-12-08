@@ -489,12 +489,12 @@ protected:
   // Player (third-person follow) camera state. Yaw and pitch are kept as
   // explicit scalars so a future temporary user offset can be added without
   // restructuring. All of this is only meaningful in e_CameraPerspective_Player.
-  bool playerCamInitialized = false;   // false => next frame is a fresh activation (snap)
-  radian playerCamYaw = 0.0f;          // currently RENDERED rig yaw (what the camera uses)
-  radian playerCamPitch = 0.0f;        // current smoothed elevation (angle from vertical)
-  Vector3 playerCamPosition;           // current smoothed rig position
+  bool playerCamInitialized = false;  // false => next frame is a fresh activation (snap)
+  radian playerCamYaw = 0.0f;         // currently RENDERED rig yaw (what the camera uses)
+  radian playerCamPitch = 0.0f;       // current smoothed elevation (angle from vertical)
+  Vector3 playerCamPosition;          // current smoothed rig position
   float playerCamFOV = 40.0f;
-  bool playerCamBlending = false;      // an active transition to a (re)targeted pose
+  bool playerCamBlending = false;            // an active transition to a (re)targeted pose
   unsigned long playerCamBlendStart_ms = 0;  // match-clock time the transition began
   Vector3 playerCamBlendFromPos;
   radian playerCamBlendFromYaw = 0.0f;
@@ -506,8 +506,8 @@ protected:
   // applied directly -- the yaw eases toward it so the view never snaps.
   blunted::CarrierFacingStabilizer playerCamCarrierFacing;  // ball-carrier countdown
   blunted::CarrierLatch playerCamCarrierLatch;  // debounced "controlled player carries the ball"
-  bool playerCamHaveBallYaw = false;   // do we hold a valid ball-relative yaw yet?
-  radian playerCamBallYaw = 0.0f;      // last valid ball-relative target yaw (retained when degenerate)
+  bool playerCamHaveBallYaw = false;            // do we hold a valid ball-relative yaw yet?
+  radian playerCamBallYaw = 0.0f;  // last valid ball-relative target yaw (retained when degenerate)
   // Temporary right-stick camera override (Player perspective only). Stores
   // only its own offsets, layered on top of the LIVE baseline pose each frame,
   // so the tracking/carrier/look-ahead baseline keeps moving underneath and
@@ -516,7 +516,7 @@ protected:
   blunted::PlayerCamStickOverride playerCamStickOverride;
   e_CameraPerspective playerCamPrevPerspective = e_CameraPerspective_Player;
   unsigned long playerCamLastUpdate_ms = 0;  // last camera-update match-clock time
-  unsigned int cameraYawSerial = 0;    // bumped on switch / perspective change
+  unsigned int cameraYawSerial = 0;          // bumped on switch / perspective change
 
   TemporalSmoother<Quaternion> buf_cameraOrientation;
   TemporalSmoother<Quaternion> buf_cameraNodeOrientation;

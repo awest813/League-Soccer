@@ -7,6 +7,7 @@
 // directly so no Match/graphics fixture is required.
 
 #include <cmath>
+
 #include <gtest/gtest.h>
 
 #include "base/math/quaternion.hpp"
@@ -129,8 +130,8 @@ TEST(CameraRelativeDirection, MapsArbitraryAnalogDirection) {
   // A mostly-up, slightly-right analog push points mostly toward +X with a small -Y.
   Vector3 push(0.3f, 0.9f, 0);
   Vector3 out = CameraRelativeDirection(push, verticalYaw);
-  EXPECT_GT(out.coords[0], 0.0f);   // dominant +X (up on screen)
-  EXPECT_LT(out.coords[1], 0.0f);   // slight -Y (right on screen)
+  EXPECT_GT(out.coords[0], 0.0f);  // dominant +X (up on screen)
+  EXPECT_LT(out.coords[1], 0.0f);  // slight -Y (right on screen)
   EXPECT_NEAR(Length(out), Length(push), kEpsilon);
 }
 

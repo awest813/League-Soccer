@@ -383,11 +383,11 @@ TEST(NonCarrierDynamicInput, HeldDirectionFollowsRotatingCamera) {
     Vector3 expected;  // screen-up (0,1) mapped through this yaw
   };
   const Step steps[] = {
-      {0.0f, Vector3(0, 1, 0)},            // forward = +Y
+      {0.0f, Vector3(0, 1, 0)},  // forward = +Y
       {-0.25f * kPi, Vector3(0.7071f, 0.7071f, 0)},
-      {-0.5f * kPi, Vector3(1, 0, 0)},     // camera faces +X: up -> +X
+      {-0.5f * kPi, Vector3(1, 0, 0)},  // camera faces +X: up -> +X
       {-0.75f * kPi, Vector3(0.7071f, -0.7071f, 0)},
-      {-1.0f * kPi, Vector3(0, -1, 0)},    // camera faces -Y: up -> -Y
+      {-1.0f * kPi, Vector3(0, -1, 0)},  // camera faces -Y: up -> -Y
   };
   for (const Step& s : steps) {
     Quaternion live = YawAboutZ(s.yaw);
@@ -513,7 +513,7 @@ Vector3 LookTargetFor(const Vector3& focus, const Vector3& ball, const Vector3& 
 // Not carrying, facing toward the ball: look-ahead points at the ball.
 TEST(PlayerCameraLookAheadDirection, NotCarryingFacesTowardBall) {
   Vector3 player(0, 0, 0);
-  Vector3 ball(0, 10, 0);   // ball upfield (+Y)
+  Vector3 ball(0, 10, 0);             // ball upfield (+Y)
   Vector3 facing = Vector3(0, 1, 0);  // player faces +Y (toward ball)
   Vector3 target = LookTargetFor(player, ball, facing, /*carrying=*/false, 4.0f);
   // Look target lies between player and ball, on the +Y side.
@@ -525,7 +525,7 @@ TEST(PlayerCameraLookAheadDirection, NotCarryingFacesTowardBall) {
 // This is the defending/retreating case the change is for.
 TEST(PlayerCameraLookAheadDirection, NotCarryingFacesAwayStillPointsAtBall) {
   Vector3 player(0, 0, 0);
-  Vector3 ball(0, 10, 0);            // ball upfield (+Y)
+  Vector3 ball(0, 10, 0);              // ball upfield (+Y)
   Vector3 facing = Vector3(0, -1, 0);  // player faces -Y (away from ball)
   Vector3 target = LookTargetFor(player, ball, facing, /*carrying=*/false, 4.0f);
   // Body-facing would have produced (0,-4,0); ball-relative must be (0,+4,0).
@@ -552,7 +552,7 @@ TEST(PlayerCameraLookAheadDirection, WorksInBothDirections) {
   Vector3 dirUp, dirDown;
   PlayerCameraLookAheadDirection(player, Vector3(0, 10, 0), facing, false, dirUp);
   PlayerCameraLookAheadDirection(player, Vector3(0, -10, 0), facing, false, dirDown);
-  ExpectVectorNear(dirUp, Vector3(0, 1, 0));    // toward ball upfield
+  ExpectVectorNear(dirUp, Vector3(0, 1, 0));     // toward ball upfield
   ExpectVectorNear(dirDown, Vector3(0, -1, 0));  // toward ball downfield
   // The two are opposite: the look follows the ball, not the facing.
   ExpectVectorNear(dirUp, dirDown * -1.0f);
@@ -570,7 +570,7 @@ TEST(PlayerCameraLookAheadDirection, LateralBallDirection) {
 // Carrying the ball: the existing body-facing look-ahead behaviour is preserved.
 TEST(PlayerCameraLookAheadDirection, CarryingUsesBodyFacing) {
   Vector3 player(0, 0, 0);
-  Vector3 ball(0, 10, 0);            // ball upfield, but player carries it
+  Vector3 ball(0, 10, 0);              // ball upfield, but player carries it
   Vector3 facing = Vector3(0, -1, 0);  // body faces -Y
   Vector3 dir;
   bool fellBack = PlayerCameraLookAheadDirection(player, ball, facing, /*carrying=*/true, dir);
@@ -639,7 +639,8 @@ TEST(PlayerCameraApproach, EasesTowardTargetWithoutOvershoot) {
   EXPECT_GT(y, 0.0f);
   EXPECT_LT(y, target);  // approached, did not reach/overshoot in one step
   // Repeated steps converge on the target.
-  for (int i = 0; i < 200; ++i) y = ApproachYaw(y, target, 0.1f, 0.25f);
+  for (int i = 0; i < 200; ++i)
+    y = ApproachYaw(y, target, 0.1f, 0.25f);
   ExpectNear(y, target, 1e-3f);
   // A very large dt essentially snaps to the target (no overshoot past it).
   ExpectNear(ApproachYaw(0.0f, target, 100.0f, 0.25f), target, 1e-3f);
@@ -652,7 +653,8 @@ TEST(PlayerCameraApproach, EasesTowardTargetWithoutOvershoot) {
 TEST(PlayerCameraApproach, FrameRateIndependent) {
   radian big = ApproachYaw(0.0f, 1.0f, 0.5f, 0.25f);
   radian small = 0.0f;
-  for (int i = 0; i < 50; ++i) small = ApproachYaw(small, 1.0f, 0.01f, 0.25f);
+  for (int i = 0; i < 50; ++i)
+    small = ApproachYaw(small, 1.0f, 0.01f, 0.25f);
   ExpectNear(big, small, 1e-3f);
 }
 
@@ -664,7 +666,8 @@ TEST(PlayerCameraApproach, TakesShortestArcAcrossSeam) {
   // It must move toward -0.9pi the short way (decreasing through +pi), not the
   // long way (increasing through 0).
   EXPECT_GT(WrapPi(next - y), 0.0f);  // +pi direction, i.e. the short arc
-  for (int i = 0; i < 200; ++i) next = ApproachYaw(next, target, 0.05f, 0.25f);
+  for (int i = 0; i < 200; ++i)
+    next = ApproachYaw(next, target, 0.05f, 0.25f);
   ExpectNear(WrapPi(next), WrapPi(target), 1e-3f);
 }
 
@@ -746,8 +749,8 @@ TEST(PlayerCameraCarrier, SignificantChangeStartsCountdown) {
 TEST(PlayerCameraCarrier, SecondSignificantChangeRestartsCountdown) {
   CarrierFacingStabilizer s;
   s.Reset(0.0f);
-  s.Update(1.0f, kT0);            // start countdown toward ~1.0
-  s.Update(1.0f, kT0 + 600);      // 0.6 s in
+  s.Update(1.0f, kT0);        // start countdown toward ~1.0
+  s.Update(1.0f, kT0 + 600);  // 0.6 s in
   // Turn further (>45 deg from the 1.0 reference): restart full countdown.
   s.Update(2.5f, kT0 + 600);
   EXPECT_TRUE(s.counting);
@@ -766,10 +769,10 @@ TEST(PlayerCameraCarrier, SecondSignificantChangeRestartsCountdown) {
 TEST(PlayerCameraCarrier, SmallChangeDoesNotRestartCountdown) {
   CarrierFacingStabilizer s;
   s.Reset(0.0f);
-  s.Update(1.0f, kT0);          // start countdown, reference ~1.0
-  s.Update(1.2f, kT0 + 500);    // small adjustment (<45 deg): timer keeps running
+  s.Update(1.0f, kT0);        // start countdown, reference ~1.0
+  s.Update(1.2f, kT0 + 500);  // small adjustment (<45 deg): timer keeps running
   EXPECT_TRUE(s.counting);
-  s.Update(1.2f, kT0 + 1000);   // original expiry reached
+  s.Update(1.2f, kT0 + 1000);  // original expiry reached
   EXPECT_FALSE(s.counting);
   ExpectNear(s.acceptedYaw, 1.2f);  // exact current facing, not the 1.0 starter
 }
@@ -805,9 +808,9 @@ TEST(PlayerCameraCarrier, StationaryCarrierReorients) {
 TEST(PlayerCameraCarrier, ResetClearsPendingCountdown) {
   CarrierFacingStabilizer s;
   s.Reset(0.0f);
-  s.Update(1.0f, kT0);              // countdown running
+  s.Update(1.0f, kT0);  // countdown running
   EXPECT_TRUE(s.counting);
-  s.Reset(3.0f);                    // mode/switch re-arm
+  s.Reset(3.0f);  // mode/switch re-arm
   EXPECT_FALSE(s.counting);
   ExpectNear(s.acceptedYaw, 3.0f);
   // Advancing time alone must not fire the cleared countdown.
@@ -904,8 +907,8 @@ TEST(PlayerCameraCarrierLatch, GenuineLossReleasesCarrier) {
   latch.Reset();
   EXPECT_TRUE(latch.Update(true, kT0));
   // Possession drops and stays dropped well past the grace period.
-  EXPECT_TRUE(latch.Update(false, kT0 + 100));     // still within grace
-  EXPECT_FALSE(latch.Update(false, kT0 + 1000));   // genuine loss: released
+  EXPECT_TRUE(latch.Update(false, kT0 + 100));    // still within grace
+  EXPECT_FALSE(latch.Update(false, kT0 + 1000));  // genuine loss: released
   EXPECT_FALSE(latch.carrier);
   // Once released it stays released while possession remains false.
   EXPECT_FALSE(latch.Update(false, kT0 + 2000));
@@ -962,7 +965,7 @@ TEST(PlayerCamStickYaw, FullLeftIsPlusNinetyDegrees) {
 }
 
 TEST(PlayerCamStickYaw, DeflectionIsProportional) {
-  ExpectNear(PlayerCamStickYawOffset(0.5f), -0.25f * kPi);  // 50% -> ~45 deg
+  ExpectNear(PlayerCamStickYawOffset(0.5f), -0.25f * kPi);    // 50% -> ~45 deg
   ExpectNear(PlayerCamStickYawOffset(0.25f), -0.125f * kPi);  // 25% -> ~22.5 deg
   ExpectNear(PlayerCamStickYawOffset(-0.5f), 0.25f * kPi);
   // Monotonic: more rightward deflection always turns further right.
@@ -1181,9 +1184,10 @@ namespace {
 // and the helper makes the real carrier/non-carrier selection internally. This
 // means the tests exercise the actual production heading decision, not a mirror.
 PlayerCameraLook ProductionLook(CarrierFacingStabilizer& s, const Vector3& focus,
-                                const Vector3& ball, const Vector3& facing,
-                                bool carrying, unsigned long now_ms, float dist) {
-  if (carrying) s.Update(PlayerCameraYaw(facing), now_ms);
+                                const Vector3& ball, const Vector3& facing, bool carrying,
+                                unsigned long now_ms, float dist) {
+  if (carrying)
+    s.Update(PlayerCameraYaw(facing), now_ms);
   return PlayerCameraLookAheadTarget(focus, ball, facing, carrying, s.acceptedYaw,
                                      PlayerCameraYaw(facing), dist);
 }
@@ -1193,9 +1197,8 @@ PlayerCameraLook ProductionLook(CarrierFacingStabilizer& s, const Vector3& focus
 // ANGLE the player actually sees.
 float CameraPitchFor(const Vector3& camPos, const Vector3& lookTarget) {
   Vector3 toTarget = lookTarget - camPos;
-  float groundDist =
-      std::max(toTarget.coords[0] * toTarget.coords[0] + toTarget.coords[1] * toTarget.coords[1],
-               1.0f);
+  float groundDist = std::max(
+      toTarget.coords[0] * toTarget.coords[0] + toTarget.coords[1] * toTarget.coords[1], 1.0f);
   groundDist = sqrt(groundDist);
   float verticalDrop = std::max(camPos.coords[2] - lookTarget.coords[2], 1.0f);
   return atan2(groundDist, verticalDrop);
@@ -1274,9 +1277,8 @@ TEST(PlayerCameraCarrierLookAhead, CameraPitchStaysConstantDuringCountdown) {
   // Open the countdown with the 180-deg turn, then sample the aim mid-delay.
   s.Update(PlayerCameraYaw(newFacing), kT0);
   ASSERT_TRUE(s.counting);
-  PlayerCameraLook during =
-      ProductionLook(s, focus, focus + newFacing * 0.6f, newFacing, true, kT0 + 500,
-                     kPitchTestLookAhead);
+  PlayerCameraLook during = ProductionLook(s, focus, focus + newFacing * 0.6f, newFacing, true,
+                                           kT0 + 500, kPitchTestLookAhead);
   float pitchDuring = CameraPitchFor(camPos, during.target);
 
   // The viewing angle must NOT move toward the ball / new heading during the
@@ -1323,13 +1325,12 @@ TEST(PlayerCameraCarrierLookAhead, AimFollowsHeadingAfterCountdownExpires) {
   s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0);  // 90-deg turn -> countdown
   PlayerCameraLook hold =
       ProductionLook(s, focus, ball, Vector3(1, 0, 0), true, kT0 + 500, kPitchTestLookAhead);
-  ExpectVectorNear(hold.dir, Vector3(0, 1, 0));  // still the +Y heading during the delay
+  ExpectVectorNear(hold.dir, Vector3(0, 1, 0));             // still the +Y heading during the delay
   s.Update(PlayerCameraYaw(Vector3(1, 0, 0)), kT0 + 1000);  // countdown expires
   ASSERT_FALSE(s.counting);
   ExpectNear(s.acceptedYaw, PlayerCameraYaw(Vector3(1, 0, 0)));
-  PlayerCameraLook after =
-      ProductionLook(s, focus, ball, Vector3(1, 0, 0), /*carrying=*/true, kT0 + 1000,
-                     kPitchTestLookAhead);
+  PlayerCameraLook after = ProductionLook(s, focus, ball, Vector3(1, 0, 0), /*carrying=*/true,
+                                          kT0 + 1000, kPitchTestLookAhead);
   ExpectVectorNear(after.dir, Vector3(1, 0, 0));  // now follows the accepted heading
 }
 
@@ -1356,15 +1357,15 @@ TEST(PlayerCameraCarrierLookAhead, SliderScalesDistanceNotDirection) {
   Vector3 facing(0, -1, 0);  // large turn -> committed heading stays +Y during delay
   s.Update(PlayerCameraYaw(facing), kT0);
   // committed heading is still +Y (yaw 0) during the countdown
-  PlayerCameraLook half = ProductionLook(s, focus, ball, facing, true, kT0,
-                                         PlayerCameraLookAhead(0.5f));
-  PlayerCameraLook full = ProductionLook(s, focus, ball, facing, true, kT0,
-                                         PlayerCameraLookAhead(1.0f));
-  PlayerCameraLook zero = ProductionLook(s, focus, ball, facing, true, kT0,
-                                         PlayerCameraLookAhead(0.0f));
-  ExpectVectorNear(half.target, Vector3(0, 4, 0));   // 0.5 -> 4 m along +Y
-  ExpectVectorNear(full.target, Vector3(0, 8, 0));   // 1.0 -> 8 m along +Y
-  ExpectVectorNear(zero.target, focus);              // 0 -> no offset
+  PlayerCameraLook half =
+      ProductionLook(s, focus, ball, facing, true, kT0, PlayerCameraLookAhead(0.5f));
+  PlayerCameraLook full =
+      ProductionLook(s, focus, ball, facing, true, kT0, PlayerCameraLookAhead(1.0f));
+  PlayerCameraLook zero =
+      ProductionLook(s, focus, ball, facing, true, kT0, PlayerCameraLookAhead(0.0f));
+  ExpectVectorNear(half.target, Vector3(0, 4, 0));  // 0.5 -> 4 m along +Y
+  ExpectVectorNear(full.target, Vector3(0, 8, 0));  // 1.0 -> 8 m along +Y
+  ExpectVectorNear(zero.target, focus);             // 0 -> no offset
 }
 
 }  // namespace
@@ -1381,11 +1382,10 @@ namespace {
 // the given elapsed milliseconds, using the configured delay / short-turn flag.
 // Returns the accepted yaw afterwards.
 radian TurnAfter(CarrierFacingStabilizer& s, radian initial, radian facing,
-                 unsigned long elapsed_ms, unsigned long delay_ms,
-                 bool shortTurnImmediate) {
+                 unsigned long elapsed_ms, unsigned long delay_ms, bool shortTurnImmediate) {
   s.Reset(initial);
-  s.Update(facing, kT0, delay_ms, shortTurnImmediate);                 // turn detected
-  s.Update(facing, kT0 + elapsed_ms, delay_ms, shortTurnImmediate);    // after the wait
+  s.Update(facing, kT0, delay_ms, shortTurnImmediate);               // turn detected
+  s.Update(facing, kT0 + elapsed_ms, delay_ms, shortTurnImmediate);  // after the wait
   return s.acceptedYaw;
 }
 
@@ -1494,9 +1494,9 @@ TEST(PlayerCameraTurnSettings, WraparoundNearPiBoundary) {
 TEST(PlayerCameraTurnSettings, ChangedTargetDuringDelayNotAccepted) {
   CarrierFacingStabilizer s;
   s.Reset(0.0f);
-  s.Update(1.0f, kT0, 1000, false);              // open countdown toward 1.0
-  s.Update(1.0f, kT0 + 600, 1000, false);        // hold
-  s.Update(2.5f, kT0 + 600, 1000, false);        // newer large turn restarts
+  s.Update(1.0f, kT0, 1000, false);        // open countdown toward 1.0
+  s.Update(1.0f, kT0 + 600, 1000, false);  // hold
+  s.Update(2.5f, kT0 + 600, 1000, false);  // newer large turn restarts
   // The original expiry must not commit the obsolete 1.0 target.
   s.Update(2.5f, kT0 + 1000, 1000, false);
   EXPECT_TRUE(s.counting);
@@ -1519,7 +1519,8 @@ TEST(PlayerCameraTurnSettings, LookAheadStaysSynchronizedWithAcceptedHeading) {
   Vector3 newFacing(1, 0, 0);  // 90-deg turn
   s.Update(PlayerCameraYaw(newFacing), kT0, 1000, false);
   ASSERT_TRUE(s.counting);
-  PlayerCameraLook during = ProductionLook(s, focus, ball, newFacing, true, kT0, kPitchTestLookAhead);
+  PlayerCameraLook during =
+      ProductionLook(s, focus, ball, newFacing, true, kT0, kPitchTestLookAhead);
   ExpectVectorNear(during.dir, Vector3(0, 1, 0));  // committed heading, not the new facing
 
   // Immediate short turn (reaction On): accepted heading updates, so look-ahead
@@ -1550,7 +1551,7 @@ TEST(PlayerCameraTurnSettings, SanitizeFallsBackToDefaults) {
   EXPECT_EQ(SanitizePlayerCamTurnDelay(0), 0);
   EXPECT_EQ(SanitizePlayerCamTurnDelay(500), 500);
   EXPECT_EQ(SanitizePlayerCamTurnDelay(1000), 1000);
-  EXPECT_EQ(SanitizePlayerCamTurnDelay(200), 0);          // nearest supported value
+  EXPECT_EQ(SanitizePlayerCamTurnDelay(200), 0);  // nearest supported value
   EXPECT_EQ(SanitizePlayerCamTurnDelay(-5), 0);
   EXPECT_EQ(SanitizePlayerCamTurnDelay(999999), 1000);
   EXPECT_EQ(SanitizePlayerCamShortTurnReaction(1), 1);

@@ -127,9 +127,7 @@ public:
   // FetchPutBuffers alongside IsNameIndicatorShown(). The minimap draws on the
   // graphics thread and must not read live selection/possession state, so the CPU
   // distinction is double-buffered exactly like the indicator visibility.
-  bool IsHumanControlledActiveShown() const {
-    return fetchedbuf_humanControlledActiveCondition;
-  }
+  bool IsHumanControlledActiveShown() const { return fetchedbuf_humanControlledActiveCondition; }
 
   void GiveYellowCard(unsigned long giveTime_ms) {
     cards++;
